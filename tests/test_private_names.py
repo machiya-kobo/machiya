@@ -20,6 +20,7 @@ import os
 import re
 import subprocess
 import sys
+import unicodedata
 import unittest
 from fnmatch import fnmatch
 
@@ -53,6 +54,12 @@ ALLOWED = [
 ]
 
 WORD = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*")
+
+
+def fold(text):
+    """Lowercase, with accents and macrons dropped (o-macron -> o, e-acute -> e), so a name written with one is still a
+    word of plain letters: [a-z0-9] alone would cut it at the accent and miss it."""
+    return "".join(c for c in unicodedata.normalize("NFKD", text.lower()) if not unicodedata.combining(c))
 
 
 def candidates(token):
@@ -92,7 +99,7 @@ def findings_in(path, text, private=None, allowed=None):
     for n, line in enumerate(text.splitlines(), 1):
         for a in allowed:
             line = line.replace(a, " ")
-        for token in WORD.findall(line.lower()):
+        for token in WORD.findall(fold(line)):
             for w in candidates(token):
                 kind = private.get(w)
                 if kind:
@@ -128,9 +135,10 @@ class PrivateNames(unittest.TestCase):
         """The splitter and the allow-list, on invented words (a stand-in PRIVATE)."""
         fake = {"quillhost": "host", "pond-heron": "tailnet", "ada": "person"}
         text = ("ssh quillhost3 uptime\nhttps://forgejo.pond-heron.ts.net/x\n/home/ada/git\nquillhosting is fine\n"
-                "pond-heronry is fine, so is heron\nCopyright (C) 2026 Ada Q and friends\n")
+                "pond-heronry is fine, so is heron\nCopyright (C) 2026 Ada Q and friends\nQuillh\u014dst's tile, P\u00f3nd-Heron\n")
         got = findings_in("x.md", text, fake, [("*", "Ada Q and friends", "test")])
-        self.assertEqual([(n, w) for n, w, _ in got], [(1, "quillhost3"), (2, "pond-heron"), (3, "ada")])
+        self.assertEqual([(n, w) for n, w, _ in got], [(1, "quillhost3"), (2, "pond-heron"), (3, "ada"),
+                                                       (7, "quillhost"), (7, "pond-heron")])   # accents folded
 
     def test_every_allowance_has_a_reason(self):
         for glob, text, why in ALLOWED:
