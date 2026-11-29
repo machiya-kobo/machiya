@@ -948,4 +948,10 @@ html.dialog-open { overflow: hidden; }                 /* the page under a sheet
   /* iOS also drew the header's and the tab bar's blur over a sheet in the top layer: they hide while one is open */
   html.dialog-open header.top, html.dialog-open .tabbar { visibility: hidden; }
 }
+/* v0.42.1 (owner, 2026-11-28, iOS 26): in the installed iPhone app the sheet's Cancel and Save start at --sat + 32px, as
+   the search box does (v0.34.0): at --sat + 10px their top edge sat in the edge blur and looked faded. After the phone
+   rule above, so it wins; a browser tab keeps 10px. */
+@supports (-webkit-touch-callout: none) {
+  @media (display-mode: standalone) and (max-width: 760px) { .msheet .shead { padding-top: calc(var(--sat) + 32px); } }
+}
 

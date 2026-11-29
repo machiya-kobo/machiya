@@ -1121,11 +1121,13 @@ class ShellPagesTest(unittest.TestCase):
     def test_who_is_signed_in(self):
         links = {"kura": "https://k", "niwa": "https://n"}
         head = self.shell.header("kura", [], "", links, who="me<")
-        self.assertIn('href="/settings#account" title="Signed in as me&lt;"', head)
+        self.assertIn('href="/settings" title="Signed in as me&lt;"', head)   # v0.42.1: Settings' top (owner)
+        self.assertNotIn("#account", head)
         self.assertNotIn("Signed in", self.shell.header("kura", [], "", links))
         self.assertNotIn("Signed in", self.shell.header("kura", [], "", links, settings=False, who="me"))
         page = self.shell.page(self.shell.Prefs(), "kura", "t", "", tabs=[("/", "home", "Home")], links=links, who="me")
-        self.assertIn('<a href="/settings#account" class="who">', page)
+        self.assertIn('<a href="/settings" class="who">', page)
+        self.assertNotIn("/settings#account", page)
         self.assertIn("<small>signed in</small>", page)
 
     def test_status_bar_style(self):
@@ -1205,7 +1207,9 @@ class ExtraRoomsTest(unittest.TestCase):
     # ce05658208a7598ac0a603b17280b7daa81004dcd75f8c6c08c771c973a43a2d; v0.41.0: the Nogon neighbour's data-room and
     # its Apps switch say nogon, not hister (60 data-room="…" and 18 show_… attributes; nothing else changed). LINKS
     # keeps the old key hister=, which is read as nogon.
-    UNSET_SHA256 = "e97b356154ed91e9da33773a6fb8bae9e0a81c79b24e7d6aae580a1c4dc6a868"
+    # v0.42.1: the person button and the Rooms menu's name row go to /settings, not /settings#account; with those two
+    # hrefs put back the output hashes to 0.42.0's e97b3561…
+    UNSET_SHA256 = "7e7edce402e63c4bef964cc133571eaf7cc1bde3cacc376d286ea48aff8e2a38"
 
     def env(self, value):
         from unittest import mock
@@ -1748,6 +1752,11 @@ class SharedUITest(unittest.TestCase):
                      "header.top:has(> .searchrow) > .topbar > :not(.tools, .back),",
                      "header.top:has(> .searchrow) > .topbar > .back { order: 0; flex: none; margin-bottom: 8px; }"):
             self.assertIn(rule, css)
+        # v0.42.1 (owner, 2026-11-28, iOS 26): the sheet's Cancel and Save start at --sat + 32px in the installed iPhone app,
+        # after the phone rule (10px) so they win there
+        sheet_ios = "  @media (display-mode: standalone) and (max-width: 760px) { .msheet .shead { padding-top: calc(var(--sat) + 32px); } }"
+        self.assertIn(sheet_ios, css)
+        self.assertGreater(css.index(sheet_ios), css.index(".msheet .shead { padding-top: calc(10px + var(--sat));"))
         self.assertEqual(self.shell._colors("tokyo-night", "dark")["theme_color"], "#1a1b26")   # the gradient's first colour, --bg
         self.assertIn('getPropertyValue("--bg")', js)
         # v0.31.5 (owner, 2026-10-14): with the Rooms sheet open, only Rooms is lit, not the page's tab too

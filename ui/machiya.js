@@ -552,7 +552,7 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // 10. the Settings sheet (v0.32, owner 2026-10-14; ops' convention, from annai). The gear, and every link to /settings (the
-// Rooms menu's Settings row, the person button's #account, a room's own), opens Settings as a sheet over the page, as
+// Rooms menu's Settings row, the person button (Settings' top since v0.42.1), a room's own), opens Settings as a sheet over the page, as
 // Shiori's apps do: ✕ Cancel at the left, the title, ✓ Save at the right, 44px circles. What you change shows at once
 // (theme, palette, text size, the Apps switches; a room's own settings through machiya:setting) but is kept only on Save:
 // the cookies, localStorage and the account (6.) change then, as a change on the page would have. Cancel, Esc, a tap on

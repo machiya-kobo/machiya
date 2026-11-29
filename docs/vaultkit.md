@@ -79,6 +79,12 @@ Re-vendoring v0.41, a room changes:
 
 Re-vendoring v0.42, a room changes nothing, unless it still imports `histerauth` (use `nogonauth`; nothing in the stack does). It is not required now: a room takes 0.42 at its next release.
 
+**Settings opens at its top, and the sheet's buttons clear iOS 26's blur** (v0.42.1, owner 2026-11-28, reported in Techō, relayed by services):
+- **The person button** (`header(who=…)`) and the Rooms menu's name row link to `/settings`, not `/settings#account`, so the sheet opens at the top instead of scrolled to Account. `settings_page`'s `#account` id stays, for a link that means it. The shell's only output change is those two hrefs (`ExtraRoomsTest.UNSET_SHA256` hashes to 0.42.0's with them put back).
+- **The sheet's Cancel and Save** start at `--sat + 32px` in the installed iPhone app (`-webkit-touch-callout` + standalone + phone width), as the search box has since v0.34.0. At `--sat + 10px` their top edge sat in the system's edge blur and looked faded. A browser tab and the desktop keep 10px.
+
+Re-vendoring v0.42.1, a room changes nothing.
+
 **One top menu** (v0.30, owner 2026-10-10). `shell.header()` takes `below=` (an app's own HTML for a row inside the pinned header, under the search: Konbini's stats and alert row, replacing a string replace) and `cls=` (extra classes on the header). From 1100px `ui/machiya.css` lays the header out as one row: mark, wordmark, tabs, then at the right the app's own tools (Kura's vault chip, genkan's status pill), the search pill, Rooms, person and gear (v0.31, owner 2026-10-11; v0.30 centred the pill between the tabs and the tools, so it moved with each room's tab count). The pill's width depends only on the window (`clamp(180px, 75vw - 540px, 420px)`; v0.31.2, owner 2026-10-11: three quarters of v0.31.0's `clamp(240px, 100vw - 720px, 560px)`), so the pill, Rooms and the gear sit in the same place in every room; its text is 15px (v0.31.4, owner 2026-10-11; 13px, the tabs', in v0.31.3 read too small); at every width the field is 38px tall, a fixed height (v0.31.4: Shiori Search's field as Safari draws it; v0.31.3's 44.4px) and, focused, shows one solid 2px ring on its edge (outline-offset -2px), as Shiori Search does; narrower, and on phones, the pill stays the second row as before. The markup is unchanged (the pill is still the `.searchrow` after the top bar), so no app changes to get the layout. `ui/machiya.js` publishes the pinned header's height as `--hdr-h` on `<html>`, so an app's sticky row under it needn't measure it. Apps that don't use `header()` (genkan) copy the same CSS and follow the same rule. Settings opens as a sheet over the page, with ✕ Cancel and ✓ Save, and the page no longer sets a status-bar style (v0.32, owner 2026-10-14; [ui.md](ui.md#the-settings-sheet-v032)). On phones, one tab is lit at a time (v0.31.5, owner 2026-10-14): while the tab bar's Rooms sheet is open, Rooms is the lit tab and the page's own tab goes plain until it closes. A long subtitle (a note's title) is cut with an ellipsis (v0.30.1: at most 14vw, between 96 and 320px) so it never wraps the row, and the tools stay at the right when there is no search pill.
 
 **A note is data, never code** (v0.13). `render()` returns clean HTML (`vaultkit.sanitize.clean`): raw HTML in a note
@@ -105,8 +111,8 @@ install keeps the colours it saw when installed; iOS draws its own launch screen
 Shared page pieces (v0.13): `shell.title(room, what)` ("Lantern - Kura"), `shell.message(heading, text, actions)`,
 `shell.not_found(room, what)`, `shell.offline(room)` (the precached `/offline`: no status line, no network named),
 `signin.needed(room, next, ctx, signin=True)` (the 401 page: the plain header, no Rooms switcher), and `who=` on
-`header()` / `page()` (the signed-in name: a person button to `/settings#account`, and a row in the phone's Rooms
-sheet). `settings_page` gives each section an id (`#account`); `appearance_section(ctx, synced=True)` says the theme
+`header()` / `page()` (the signed-in name: a person button to `/settings`, and a row in the phone's Rooms
+sheet; both went to `/settings#account` until v0.42.1). `settings_page` gives each section an id (`#account`); `appearance_section(ctx, synced=True)` says the theme
 follows the person when the page has a `prefs_url`.
 
 Turning identity on for the first time is one command:
