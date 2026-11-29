@@ -17,7 +17,7 @@
 
 ## 0.8.1
 
-- vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (MACHIYA_EXTRA_ROOMS' sixth field; Techō: "agents", owner 2026-11-20).
+- vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (MACHIYA_EXTRA_ROOMS' sixth field, e.g. "agents", owner 2026-11-20).
 
 ## 0.8.0
 

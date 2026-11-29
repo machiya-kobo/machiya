@@ -682,15 +682,15 @@ class BoardRepos(Base):
         self.assertIn("0.29.0", body(r)["error"])
 
     def test_set_repos_sends_the_whole_list_and_returns_the_row(self):
-        r = call(self.server, "board_set_repos", {"slug": "repocard", "repos": ["Techo", "https://github.com/o/workshop.git",
-                                                                                 "techo", " dotfiles "]})
+        r = call(self.server, "board_set_repos", {"slug": "repocard", "repos": ["Lantern", "https://github.com/o/workshop.git",
+                                                                                 "lantern", " dotfiles "]})
         self.assertFalse(r.get("isError"), r)
         last = self.fakes["konbini"].writes()[-1]
         self.assertEqual((last["method"], last["path"], last["body"]),
-                         ("PATCH", "/api/cards/repocard", {"repos": ["Techo", "workshop", "dotfiles"]}))
+                         ("PATCH", "/api/cards/repocard", {"repos": ["Lantern", "workshop", "dotfiles"]}))
         self.assertEqual(last["headers"]["x-agent"], "mcp:t")
         d = data(r)
-        self.assertEqual((d["slug"], d["repos"]), ("repocard", ["Techo", "workshop", "dotfiles"]))
+        self.assertEqual((d["slug"], d["repos"]), ("repocard", ["Lantern", "workshop", "dotfiles"]))
         self.assertTrue(d["url"].endswith("/p/repocard"))
 
     def test_an_empty_list_clears_but_a_missing_one_is_refused(self):

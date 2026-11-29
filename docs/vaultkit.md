@@ -79,7 +79,7 @@ Re-vendoring v0.41, a room changes:
 
 Re-vendoring v0.42, a room changes nothing, unless it still imports `histerauth` (use `nogonauth`; nothing in the stack does). It is not required now: a room takes 0.42 at its next release.
 
-**Settings opens at its top, and the sheet's buttons clear iOS 26's blur** (v0.42.1, owner 2026-11-28, reported in Techō, relayed by services):
+**Settings opens at its top, and the sheet's buttons clear iOS 26's blur** (v0.42.1, owner 2026-11-28, relayed by services):
 - **The person button** (`header(who=…)`) and the Rooms menu's name row link to `/settings`, not `/settings#account`, so the sheet opens at the top instead of scrolled to Account. `settings_page`'s `#account` id stays, for a link that means it. The shell's only output change is those two hrefs (`ExtraRoomsTest.UNSET_SHA256` hashes to 0.42.0's with them put back).
 - **The sheet's Cancel and Save** start at `--sat + 32px` in the installed iPhone app (`-webkit-touch-callout` + standalone + phone width), as the search box has since v0.34.0. At `--sat + 10px` their top edge sat in the system's edge blur and looked faded. A browser tab and the desktop keep 10px.
 
