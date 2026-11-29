@@ -1,5 +1,9 @@
 # Changelog: machiya-landing
 
+## 0.9.1
+
+- The base image (python:3.13-slim) is pinned to its current digest, with its security fixes. 0.9.0 was tagged but never built.
+
 ## 0.9.0
 
 - **An extra room's status tile is configured generically:** `LANDING_EXTRA_STATUS=<room key>=<its /api/status>` (comma-separated for several), with `LANDING_EXTRA_STATUS_TOKEN_FILE` holding the status-only Bearer. 0.7.8's two settings, named after one room, are no longer read: rename them when you deploy, or the tile goes back to saying what the room is.
