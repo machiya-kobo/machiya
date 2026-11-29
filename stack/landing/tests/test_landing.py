@@ -1115,38 +1115,51 @@ class Launcher(Stack):
         self.assertIn('Saved &amp; Read<a class="more" href="%s/">Nogon ›</a>' % l.config.links["nogon"], html)   # 0.7.7: not Shiori
         self.assertNotIn("form class=\"search launch\"", render.home_html(snap, l.config.links, l.config.targets, "", NOW))
 
-    def test_techo_tile(self):
-        """0.7.8: with LANDING_TECHO_STATUS, Techō's tile shows its count from /api/status (bearer from
-        LANDING_TECHO_TOKEN_FILE) and a dot when it isn't up; unpolled, it stays the plain extra-room tile."""
+    def test_extra_status_tile(self):
+        """0.7.8: with its status polled (LANDING_EXTRA_STATUS since 0.9.0), an extra room's tile shows its count from
+        /api/status (bearer from LANDING_EXTRA_STATUS_TOKEN_FILE) and a dot when it isn't up; unpolled, it stays the
+        plain extra-room tile."""
         seen = {}
 
         def fake(url, headers=None, timeout=3.0):
             seen.update(url=url, headers=dict(headers or {}))
             return {"version": "0.7.0", "bus": "ok", "waiting": 2, "online": 8, "holds": 1}
         with mock.patch.object(probes, "fetch_json", fake):
-            a = probes.techo("http://techo:8095/api/status", 3.0, "t" * 20)
+            a = probes.extra_status("http://desk:8095/api/status", 3.0, "t" * 20)
         self.assertEqual(seen["headers"], {"Authorization": "Bearer " + "t" * 20})
         self.assertEqual((a["state"], a["version"], a["facts"]), ("up", "0.7.0", ["2 waiting"]))
         with mock.patch.object(probes, "fetch_json", lambda *x, **k: {"bus": "ok", "waiting": 0, "online": 8}):
-            self.assertEqual(probes.techo("http://techo:8095/api/status", 3.0)["facts"], ["8 online"])
+            self.assertEqual(probes.extra_status("http://desk:8095/api/status", 3.0)["facts"], ["8 online"])
         with mock.patch.object(probes, "fetch_json", lambda *x, **k: {"bus": "down", "error": "no route"}):
-            self.assertEqual(probes.techo("http://techo:8095/api/status", 3.0)["state"], "behind")
+            self.assertEqual(probes.extra_status("http://desk:8095/api/status", 3.0)["state"], "behind")
 
         def refuse(*x, **k):
             raise probes.FetchError("HTTP 401")
         with mock.patch.object(probes, "fetch_json", refuse):
-            self.assertEqual(probes.techo("http://techo:8095/api/status", 3.0)["state"], "down")
+            self.assertEqual(probes.extra_status("http://desk:8095/api/status", 3.0)["state"], "down")
+        # the setting: key=url pairs, each an http(s) address; the poll asks each one
+        c = landing.Config(self.env(LANDING_EXTRA_STATUS="Desk=http://desk:8095/api/status/,other=https://o.example/api/status"))
+        self.assertEqual(c.extra_status, {"desk": "http://desk:8095/api/status", "other": "https://o.example/api/status"})
+        self.assertEqual(landing.Config(self.env()).extra_status, {})
+        with self.assertRaises(SystemExit):
+            landing.Config(self.env(LANDING_EXTRA_STATUS="desk=desk:8095/api/status"))
+        asked = []
+        with mock.patch.object(probes, "extra_status", lambda u, t, k="": asked.append(u) or probes.result("up", "1", "", ["1 waiting"])):
+            got = landing.Landing(landing.Config(self.env(LANDING_EXTRA_STATUS="desk=http://desk:8095/api/status")),
+                                  now=lambda: NOW).poll()
+        self.assertEqual(asked, ["http://desk:8095/api/status"])
+        self.assertEqual(got["extras"]["desk"]["facts"], ["1 waiting"])
         l, snap, _ = self.today()
-        rooms = "techo|Tech\u014d|\u5e33|https://techo.example.ts.net||agents"
+        rooms = "desk|Desk|\u673a|https://desk.example.ts.net||agents"
         with mock.patch.dict(os.environ, {"MACHIYA_EXTRA_ROOMS": rooms}):
             plain = render.home_html(snap, l.config.links, l.config.targets, "", NOW)
             self.assertIn('<span class="mcount">agents</span>', plain)
-            self.assertNotIn('data-extra-room="techo" data-state', plain)
-            snap = dict(snap, extras={"techo": probes.result("up", "0.7.0", "", ["2 waiting"])})
+            self.assertNotIn('data-extra-room="desk" data-state', plain)
+            snap = dict(snap, extras={"desk": probes.result("up", "0.7.0", "", ["2 waiting"])})
             html = render.home_html(snap, l.config.links, l.config.targets, "", NOW)
-            self.assertIn('data-extra-room="techo" data-state="up"', html)
+            self.assertIn('data-extra-room="desk" data-state="up"', html)
             self.assertIn('<span class="mcount">2 waiting</span>', html)
-            snap = dict(snap, extras={"techo": probes.result("down", error="HTTP 401")})
+            snap = dict(snap, extras={"desk": probes.result("down", error="HTTP 401")})
             html = render.home_html(snap, l.config.links, l.config.targets, "", NOW)
             self.assertIn('<i class="dot" data-state="down" aria-hidden="true"></i>agents</span>', html)
 
@@ -1157,24 +1170,24 @@ class Launcher(Stack):
         self.assertIn('<nav class="minis" data-n="6" aria-label="Rooms">', plain)   # 4 rooms, Nogon, SearXNG
         self.assertLess(plain.index('data-app="kura"'), plain.index('data-app="nogon"'))
         self.assertLess(plain.index('data-app="nogon"'), plain.index('data-app="searxng"'))
-        rooms = ("techo|Tech\u014d|\u5e33|https://techo.example.ts.net|https://techo.example.ts.net/i.svg|agents;"
+        rooms = ("desk|Desk|\u673a|https://desk.example.ts.net|https://desk.example.ts.net/i.svg|agents;"
                  "bare|Bare Room||https://bare.example.ts.net")
         with mock.patch.dict(os.environ, {"MACHIYA_EXTRA_ROOMS": rooms}):
             html = render.home_html(snap, l.config.links, l.config.targets, "", NOW)
         self.assertIn('<nav class="minis" data-n="8" aria-label="Rooms">', html)
-        self.assertIn('<a class="mini" data-app="techo" data-extra-room="techo" href="https://techo.example.ts.net">'
-                      '<img class="seal icon" data-room="techo" src="https://techo.example.ts.net/i.svg" alt="" aria-hidden="true">'
-                      '<span class="mname">Tech\u014d</span><span class="mcount">agents</span></a>', html)
+        self.assertIn('<a class="mini" data-app="desk" data-extra-room="desk" href="https://desk.example.ts.net">'
+                      '<img class="seal icon" data-room="desk" src="https://desk.example.ts.net/i.svg" alt="" aria-hidden="true">'
+                      '<span class="mname">Desk</span><span class="mcount">agents</span></a>', html)
         self.assertIn('data-app="bare"', html)
-        self.assertLess(html.index('data-app="kura"'), html.index('data-app="techo"'))
-        self.assertNotIn('class="dot"', html[html.index('data-app="techo"'):html.index('data-app="nogon"')])   # not checked
+        self.assertLess(html.index('data-app="kura"'), html.index('data-app="desk"'))
+        self.assertNotIn('class="dot"', html[html.index('data-app="desk"'):html.index('data-app="nogon"')])   # not checked
         self.assertLess(html.index('data-app="bare"'), html.index('data-app="nogon"'))     # extra rooms, then engines
         with mock.patch.dict(os.environ, {"MACHIYA_EXTRA_ROOMS": rooms}):                    # 0.7.3: Settings, Rooms
             off = render.home_html(snap, l.config.links, l.config.targets, "", NOW,
-                                   shown={"kura": False, "techo": False, "searxng": False})
+                                   shown={"kura": False, "desk": False, "searxng": False})
         nav = off[off.index('<nav class="minis"'):off.index("</nav>")]
         self.assertIn('data-n="5"', nav)
-        for key in ("kura", "techo", "searxng"):
+        for key in ("kura", "desk", "searxng"):
             self.assertNotIn('data-app="%s"' % key, nav)
         for key in ("shiori", "niwa", "bare", "nogon"):
             self.assertIn('data-app="%s"' % key, nav)

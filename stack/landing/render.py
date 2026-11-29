@@ -353,7 +353,7 @@ def mini(key, name, a, count, href):
 
 def extra_mini(x, a=None):
     """An extra room (MACHIYA_EXTRA_ROOMS) on the launcher (0.7.2): its mark, name and what it is; the whole tile is the
-    link to its own URL. 0.7.8: with its status polled (`a`, Techō's LANDING_TECHO_STATUS), its count and a dot when it
+    link to its own URL. 0.7.8: with its status polled (`a`, LANDING_EXTRA_STATUS), its count and a dot when it
     isn't up, like a room's; unpolled, no state and no dot."""
     if not a:
         return ('<a class="mini" data-app="%s" data-extra-room="%s" href="%s">%s<span class="mname">%s</span>'

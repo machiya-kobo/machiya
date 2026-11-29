@@ -473,7 +473,7 @@ def switcher(room, links, cls="rooms", settings=False, who=""):
         home = '<a href="%s/" data-room="%s">%s%s<small>%s</small></a>' % (e(links[key]), key, mark(key), e(name), e(what))
     gear = ('<hr><a href="/settings"><span class="neighbour">%s</span>Settings</a>' % GLYPH["gear"]) if settings else ""
     if settings and who:
-        gear = ('<hr><a href="/settings#account" class="who"><span class="neighbour">%s</span>%s<small>signed in</small></a>'
+        gear = ('<hr><a href="/settings" class="who"><span class="neighbour">%s</span>%s<small>signed in</small></a>'
                 % (GLYPH["person"], e(who))) + gear[4:]
     if len(rows) <= 1 and not nb and not settings and not (home and room != key):
         return ""
@@ -483,15 +483,15 @@ def switcher(room, links, cls="rooms", settings=False, who=""):
 
 def header(room, nav, current, links, subtitle="", tools="", settings=True, who="", search="", below="", cls=""):
     """nav = [(href, key, label)]; tools = extra HTML before the switcher; who = the signed-in name (v0.13): a person
-    button before the gear, to the Account settings; search = search_bar(...) (v0.17): the pill under the top bar, and in it
-    from 1100px (v0.30); below = the app's own HTML for a row inside the header under the search (a stats or alert row);
+    button before the gear, to Settings at the top (v0.42.1; it went to #account); search = search_bar(...) (v0.17):
+    the pill under the top bar, and in it from 1100px (v0.30); below = the app's own HTML for a row inside the header under the search (a stats or alert row);
     cls = extra classes on the header element (a page's state)."""
     _, name, seal, _ = room_info(room)
     items = "".join(('<b class="here">%s</b>' % e(label)) if key == current else '<a href="%s">%s</a>' % (e(href), e(label))
                     for href, key, label in nav)
     gear = ('<a class="iconbtn gear" href="/settings" title="Settings" aria-label="Settings">%s</a>' % GLYPH["gear"]) if settings else ""
     if who and settings:
-        gear = ('<a class="iconbtn who" href="/settings#account" title="Signed in as %s" aria-label="Signed in as %s">%s</a>'
+        gear = ('<a class="iconbtn who" href="/settings" title="Signed in as %s" aria-label="Signed in as %s">%s</a>'
                 % (e(who), e(who), GLYPH["person"])) + gear
     return ('<header class="top%s"><div class="topbar"><a class="brand" href="/">%s'
             '<span class="word">%s</span></a>%s<nav class="nav">%s</nav><div class="tools">%s%s%s</div></div>%s%s</header>\n'

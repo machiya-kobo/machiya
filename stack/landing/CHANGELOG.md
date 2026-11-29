@@ -1,5 +1,10 @@
 # Changelog: machiya-landing
 
+## 0.9.0
+
+- **An extra room's status tile is configured generically:** `LANDING_EXTRA_STATUS=<room key>=<its /api/status>` (comma-separated for several), with `LANDING_EXTRA_STATUS_TOKEN_FILE` holding the status-only Bearer. 0.7.8's two settings, named after one room, are no longer read: rename them when you deploy, or the tile goes back to saying what the room is.
+- vaultkit 0.41.0 → 0.42.1: the person button opens Settings at its top; in the installed iPhone app the Settings sheet's Cancel and Save start below iOS 26's edge blur.
+
 ## 0.8.0
 
 - The rename's stage 3 (Hister is now Nogon):
@@ -10,11 +15,11 @@
   - A browser signed in by its cookie is `via` `nogon`: Settings still shows the account and Sign Out.
   - The code's own names say Nogon (`nogonauth`, `nogon_auth`, `nogon_token`, `probes.nogon`, `NOGON_ORIGIN`, …).
 - vaultkit 0.40.0 → 0.41.0.
-- Unchanged: 0.7.8's Techō tile and 0.7.7's Saved & Read link to Nogon.
+- Unchanged: 0.7.8's extra-room status tile and 0.7.7's Saved & Read link to Nogon.
 
 ## 0.7.8
 
-- Home: Techō's tile shows what's waiting on you ("2 waiting"), or who's online, from Techō's `/api/status`, with a dot when it isn't up (owner, 2026-11-20: a Techō tile next to the rooms). Set `LANDING_TECHO_STATUS` and `LANDING_TECHO_TOKEN_FILE` (Techō 0.7.0's status token); unset, the tile stays as it was.
+- Home: an extra room's tile shows what's waiting on you ("2 waiting"), or who's online, from the room's `/api/status`, with a dot when it isn't up (owner, 2026-11-20). Set its status address and status-only token (since 0.9.0 `LANDING_EXTRA_STATUS` and `LANDING_EXTRA_STATUS_TOKEN_FILE`); unset, the tile stays as it was.
 
 ## 0.7.7
 
@@ -44,7 +49,7 @@
 
 ## 0.7.1
 
-- vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (MACHIYA_EXTRA_ROOMS' sixth field; Techō: "agents", owner 2026-11-20).
+- vaultkit 0.38.0 → 0.40.0: an extra room in the Rooms menu can say what it is (MACHIYA_EXTRA_ROOMS' sixth field, e.g. "agents", owner 2026-11-20).
 
 ## 0.7.0
 

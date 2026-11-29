@@ -445,10 +445,11 @@ def nogon(base, now, timeout, headers, token=None):
                   {"docs": docs, "newest": newest, "pages": pages, "repos": repos})
 
 
-def techo(url, timeout, token=""):
-    """Techō's GET /api/status (0.7.8): with LANDING_TECHO_TOKEN_FILE's token as a Bearer (Techō 0.7.0's
-    TECHO_STATUS_TOKEN_FILE opens that one endpoint, counts only). Up with the bus answering; "behind" when Techō is up
-    but its bus isn't; never raises."""
+def extra_status(url, timeout, token=""):
+    """An extra room's GET /api/status (0.7.8; LANDING_EXTRA_STATUS since 0.9.0): with LANDING_EXTRA_STATUS_TOKEN_FILE's
+    token as a Bearer (a status-only credential, not a room token). It answers {version, waiting, online, holds, bus,
+    error}: up when its `bus` (the room's own backend) is "ok", "behind" when the room is up but that isn't; the tile
+    shows "N waiting", else "N online". Never raises."""
     try:
         d = fetch_json(url, {"Authorization": "Bearer " + token} if token else {}, timeout)
     except FetchError as e:

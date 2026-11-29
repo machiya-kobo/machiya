@@ -137,10 +137,12 @@ class Config:
         self.timeout = max(0.5, float(env.get("LANDING_TIMEOUT") or "3"))
         self.token = self.secret(env.get("LANDING_TOKEN_FILE"), "LANDING_TOKEN_FILE")
         self.nogon_token = self.secret_file(nogon_setting(names.setting, "LANDING_NOGON_TOKEN_FILE", env), "LANDING_NOGON_TOKEN_FILE")
-        self.techo = (env.get("LANDING_TECHO_STATUS") or "").strip()        # 0.7.8: Techō's /api/status, for its tile
-        if self.techo and not self.techo.startswith(("http://", "https://")):
-            raise SystemExit("machiya-landing: LANDING_TECHO_STATUS must be an http(s) address, not %r" % self.techo)
-        self.techo_token = self.secret(env.get("LANDING_TECHO_TOKEN_FILE"), "LANDING_TECHO_TOKEN_FILE")
+        # 0.9.0: an extra room's /api/status, for its tile (key=url,...; 0.7.8 had one room's own setting)
+        self.extra_status = pairs(env.get("LANDING_EXTRA_STATUS"))
+        for k, v in self.extra_status.items():
+            if not v.startswith(("http://", "https://")):
+                raise SystemExit("machiya-landing: LANDING_EXTRA_STATUS's %s must be an http(s) address, not %r" % (k, v))
+        self.extra_status_token = self.secret(env.get("LANDING_EXTRA_STATUS_TOKEN_FILE"), "LANDING_EXTRA_STATUS_TOKEN_FILE")
         self.changelogs = {k: v for k, v in pairs(env.get("LANDING_CHANGELOGS")).items() if k in probes.NAMES}  # overrides
         self.changelog_token = self.secret(env.get("LANDING_CHANGELOG_TOKEN_FILE"), "LANDING_CHANGELOG_TOKEN_FILE")
         self.changelog_poll = max(60, int(env.get("LANDING_CHANGELOG_POLL") or "900"))
@@ -215,7 +217,7 @@ class Landing:
         except Exception as e:                                   # Today is a nicety: never the reason a poll fails
             sys.stderr.write("machiya-landing: today: %s\n" % type(e).__name__)
             today = {}
-        extras = {"techo": probes.techo(c.techo, c.timeout, c.techo_token)} if c.techo else {}    # extra rooms' tiles
+        extras = {k: probes.extra_status(u, c.timeout, c.extra_status_token) for k, u in c.extra_status.items()}  # their tiles
         snap = {"checked": now, "version": VERSION, "apps": found, "sync": rows, "overall": probes.overall(found, rows),
                 "today": today, "extras": extras}
         self.history.observe(found, now)
