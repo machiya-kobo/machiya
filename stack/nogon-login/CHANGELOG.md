@@ -1,5 +1,9 @@
 # Changelog: nogon-login (hister-login until 0.7.3)
 
+## 0.11.1
+
+- The base image (python:3.13-slim) is pinned to its current digest. 0.11.0 was tagged but never built.
+
 ## 0.11.0
 
 - **Password AutoFill in the apps (owner, 2026-11-30):** with `NOGON_LOGIN_APPLE_WEBCREDENTIALS` set (`<team ID>.<bundle ID>`, comma-separated), the helper serves `/.well-known/apple-app-site-association` as `{"webcredentials": {"apps": [...]}}`, JSON, outside the sign-in, so an app's sign-in fields can offer the passwords saved for this host. Only that exact path; unset, it's a 404. A malformed app ID stops the start.
