@@ -1975,7 +1975,32 @@ class CookieNameTest(unittest.TestCase):
         self.assertEqual(self.check(sid)[0], 401)
 
 
+class WebCredentialsTest(HelperBase):
+    """0.11.0: /.well-known/apple-app-site-association names the apps whose AutoFill may use this host's passwords."""
+    EXTRA = {"NOGON_LOGIN_APPLE_WEBCREDENTIALS": "ABCDE12345.io.example.app, ABCDE12345.io.example.other"}
+
+    def test_served_outside_the_sign_in(self):
+        status, headers, body = self.public("GET", "/.well-known/apple-app-site-association")   # no cookie
+        self.assertEqual(status, 200)
+        self.assertEqual(dict(headers)["Content-Type"], "application/json")
+        self.assertEqual(json.loads(body), {"webcredentials": {"apps": ["ABCDE12345.io.example.app",
+                                                                        "ABCDE12345.io.example.other"]}})
+        self.assertEqual(self.public("GET", "/.well-known/other")[0], 404)
+        self.assertEqual(self.public("GET", "/.well-known/apple-app-site-association/x")[0], 404)
+
+
+class WebCredentialsUnsetTest(HelperBase):
+    def test_unset_is_404(self):
+        self.assertEqual(self.public("GET", "/.well-known/apple-app-site-association")[0], 404)
+
+
 class SettingsTest(unittest.TestCase):
+    def test_webcredentials_checked(self):
+        with redirect_stderr(io.StringIO()):
+            for bad in ("app", "abcde12345.io.example.app", "ABCDE12345", "ABCDE12345.app", "ABCDE12345.io.x/y"):
+                with self.assertRaises(SystemExit):
+                    hl.Settings({"NOGON_LOGIN_PUBLIC_URL": "https://h.example", "NOGON_LOGIN_APPLE_WEBCREDENTIALS": bad})
+
     def test_cookie_name_checked(self):
         with redirect_stderr(io.StringIO()):
             self.assertEqual(hl.Settings({"NOGON_LOGIN_PUBLIC_URL": "https://h.example"}).sso, "machiya_sso")

@@ -1,5 +1,9 @@
 # Changelog: nogon-login (hister-login until 0.7.3)
 
+## 0.11.0
+
+- **Password AutoFill in the apps (owner, 2026-11-30):** with `NOGON_LOGIN_APPLE_WEBCREDENTIALS` set (`<team ID>.<bundle ID>`, comma-separated), the helper serves `/.well-known/apple-app-site-association` as `{"webcredentials": {"apps": [...]}}`, JSON, outside the sign-in, so an app's sign-in fields can offer the passwords saved for this host. Only that exact path; unset, it's a 404. A malformed app ID stops the start.
+
 ## 0.10.0
 
 - **The rename's stage 3c (owner, 2026-11-21):** the app sign-in fragment carries only `nogon`, and `/machiya/api/app-session` takes only `{"nogon": S}`; the old `hister` spelling is refused with a 400. Shiori's apps send and read `nogon` since 1.30.0.

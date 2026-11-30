@@ -118,6 +118,7 @@ Since 0.9.0 the old `HISTER_LOGIN_*` names are not read: one set without its `NO
 | `MACHIYA_SSO_COOKIE` | `machiya_sso` | the sign-in cookie's base name (letters, digits, `_`, `-`): the helper's own is `__Host-<it>`, a room's `__Host-<it>_<room>`, the hosted pages' `__Host-<it>_shiori`; the rooms and landing must use the same (vaultkit's `nogonauth` reads the same setting) |
 | `NOGON_LOGIN_RETURN_HOSTS` | the https hosts in `MACHIYA_ROOMS`, minus searxng | where a browser may be sent back to (`host` or `host:port`, exact); the helper's own host is always allowed |
 | `NOGON_LOGIN_APP_SCHEMES` | `shiori` | URL schemes the app flow (`app=1`) may return to |
+| `NOGON_LOGIN_APPLE_WEBCREDENTIALS` | none | apps whose password AutoFill may use this host's saved passwords, `<team ID>.<bundle ID>`, comma-separated (0.11.0). Served as `/.well-known/apple-app-site-association` (`{"webcredentials": {"apps": [...]}}`, JSON, no sign-in); route that exact path on the host to the helper. Unset: a 404 |
 | `NOGON_LOGIN_PROVIDERS` | none | `oidc` shows "Sign in with …" (Nogon's `/api/oauth?provider=oidc`) |
 | `NOGON_LOGIN_OIDC_LABEL` | `Tailscale` | its label |
 | `NOGON_LOGIN_DB` | `/data/hister-login.sqlite3` | the state (0600, WAL) |

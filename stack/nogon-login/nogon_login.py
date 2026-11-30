@@ -69,7 +69,8 @@ sys.path.insert(0, HERE)
 
 from vaultkit import names as vnames, nogonauth, prefs as vprefs, shell, signin as vsignin   # noqa: E402
 
-VERSION = "0.10.0"
+VERSION = "0.11.0"
+APPLE_APP_ID = re.compile(r"^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 SID_PREFIX = nogonauth.SID_PREFIX
 SID_RE = nogonauth.SID_RE
 NOGON_SESSION_RE = re.compile(r"[A-Za-z0-9_-]{43}\Z")         # Nogon's: 32 random bytes, base64url
@@ -181,6 +182,15 @@ class Settings:
         self.rooms = {k: o for k, o in token_rooms(env).items() if o != self.origin}
         self.app_schemes = [s.strip().lower() for s in (env.get("NOGON_LOGIN_APP_SCHEMES") or "shiori").split(",")
                             if s.strip()]
+        # 0.11.0 (owner, 2026-11-30): the apps whose password AutoFill may use this host's saved passwords
+        # ("<team ID>.<bundle ID>", comma-separated): served as /.well-known/apple-app-site-association
+        # (webcredentials only), outside the sign-in; unset, that path is a 404
+        self.webcredentials = [a.strip() for a in (env.get("NOGON_LOGIN_APPLE_WEBCREDENTIALS") or "").split(",")
+                               if a.strip()]
+        for a in self.webcredentials:
+            if not APPLE_APP_ID.match(a):
+                raise SystemExit("nogon-login: NOGON_LOGIN_APPLE_WEBCREDENTIALS: %r is not <team ID>.<bundle ID> "
+                                 "(a 10-character team ID, then the app's bundle ID)" % a)
         self.cookie_domain = (env.get("MACHIYA_COOKIE_DOMAIN") or "").strip().lstrip(".")
         if "domain-cookie" in self.legacy and not self.cookie_domain:
             LOG("nogon-login: MACHIYA_COOKIE_DOMAIN is unset: the legacy machiya_sso stays on this host")
@@ -1893,6 +1903,10 @@ class Public(Handler):
             return self.sessions()
         if path == "/machiya/api/prefs":
             return self.public_prefs()
+        if path == "/.well-known/apple-app-site-association":    # 0.11.0: the apps' password AutoFill, no sign-in
+            if not s.webcredentials:
+                return self.send(404, [("Content-Type", "text/plain")], b"not found\n")
+            return self.json(200, {"webcredentials": {"apps": s.webcredentials}})
         if path == "/machiya/signed-out":
             return self.page(200, message_page(self.headers, "Signed Out", "You're signed out of Nogon and every "
                                                "Machiya room on this device.", [("/machiya/signin", "Sign In Again")]))
