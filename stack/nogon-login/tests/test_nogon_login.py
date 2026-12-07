@@ -148,6 +148,8 @@ class HelperTest(HelperBase):
         self.assertNotIn(b"direct=1", body)
         _, _, plain = self.public("GET", "/machiya/signin")
         self.assertIn(b"<h1>Sign In</h1>", plain)                       # no return: no app named
+        # the footnote says what the person gets, not how the sign-in is built (the UI smells review, 2026-12-06)
+        self.assertIn(b'<p class="footnote">Sign in once for every app on this device, until you sign out.</p>', body)
 
     def test_a_direct_submit_comes_back_to_the_form(self):
         # the 0.4.0 page's direct submit (a cached copy; today's page has no form): the POST has no fields, and the
@@ -647,6 +649,10 @@ class HelperTest(HelperBase):
         self.assertIn(b"iPhone app", body)
         self.assertIn(b"this device", body)
         self.assertNotIn(session.encode(), body)
+        self.assertIn(b'<p class="footnote">Sign out a session here and every app ends it within a minute.</p>', body)
+        self.assertIn(b'<p class="footnote">For scripts and agents. A token opens only the apps you check, never '
+                      b'Nogon.</p>', body)
+        self.assertNotIn(b"every room", body)
         rowid = [r for r in self.login.store.of_user(1) if r["kind"] == "app"][0]["rowid"]
         form = urlencode({"do": "one", "id": rowid})
         post = dict(cookie, Origin=PUBLIC, **{"Content-Type": "application/x-www-form-urlencoded"})
