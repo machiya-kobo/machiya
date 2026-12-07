@@ -69,7 +69,7 @@ sys.path.insert(0, HERE)
 
 from vaultkit import names as vnames, nogonauth, prefs as vprefs, shell, signin as vsignin   # noqa: E402
 
-VERSION = "0.11.1"
+VERSION = "0.12.0"
 APPLE_APP_ID = re.compile(r"^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 SID_PREFIX = nogonauth.SID_PREFIX
 SID_RE = nogonauth.SID_RE

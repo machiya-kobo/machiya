@@ -1,5 +1,10 @@
 # Changelog: nogon-login (hister-login until 0.7.3)
 
+## 0.12.0
+
+- **The footnotes say what you get:** the sign-in's reads "Sign in once for every app on this device, until you sign out."; Sessions' reads "Sign out a session here and every app ends it within a minute."; Room Tokens' reads "For scripts and agents. A token opens only the apps you check, never Nogon." (they explained how the sign-in is built).
+- vaultkit 0.41.0 → 0.43.0: `histerauth` is gone (nothing here imported it); the shared footer draws its status dot only when stale or down and links "Part of Machiya" to the project's site; the person button opens Settings at its top. The helper's pages draw no footer or person button, so they look the same.
+
 ## 0.11.1
 
 - The base image (python:3.13-slim) is pinned to its current digest. 0.11.0 was tagged but never built.
