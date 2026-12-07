@@ -936,7 +936,8 @@ class ShellTest(unittest.TestCase):
 
     def test_house_row_and_footer_link(self):
         """v0.18: with `machiya=<url>` in MACHIYA_ROOMS every Rooms menu ends with "Machiya · home" (v0.19.1; before Settings)
-        and the footer's "Part of Machiya" links there; without it, the menu and footer are as before."""
+        and the footer's "Part of Machiya" links there; without it, the menu is as before and the footer links to the
+        project's site (v0.43), as it does on the landing page itself and in the public garden (house={})."""
         from vaultkit import shell
         plain = shell.rooms(self.ENV)
         links = shell.rooms(dict(self.ENV, MACHIYA_ROOMS=self.ENV["MACHIYA_ROOMS"] + ",machiya=https://machiya.t/"))
@@ -954,8 +955,11 @@ class ShellTest(unittest.TestCase):
         self.assertEqual(shell.switcher("machiya", {"machiya": "https://machiya.t"}), "")     # ... but not to itself
         self.assertTrue(shell.footer("kura", None, house=links).endswith(
             '<a href="https://machiya.t/" class="house">Part of Machiya</a></footer>'))
-        self.assertTrue(shell.footer("kura", None, house=plain).endswith('<span>Part of Machiya</span></footer>'))
-        self.assertTrue(shell.footer("machiya", None, house=links).endswith('<span>Part of Machiya</span></footer>'))
+        public = '<a href="https://machiya-kobo.github.io/" rel="noopener">Part of Machiya</a></footer>'
+        self.assertTrue(shell.footer("kura", None, house=plain).endswith(public))
+        self.assertTrue(shell.footer("machiya", None, house=links).endswith(public))
+        self.assertTrue(shell.footer("niwa", None, house={}).endswith(public))                 # the public garden
+        self.assertNotIn("<span>Part of Machiya", shell.footer("niwa", None, house={}))
         self.assertIn('data-set="show_machiya"', "".join(shell.apps_section("kura", links, {})[1]))
         self.assertNotIn("show_machiya", "".join(shell.apps_section("kura", plain, {})[1]))
         self.assertNotIn("show_machiya", "".join(shell.apps_section("machiya", links, {})[1]))
@@ -1162,10 +1166,11 @@ class SourceLinkTest(unittest.TestCase):
         from vaultkit import shell
         with self.with_url(None):
             self.assertEqual(shell.source_url(), "")
-            self.assertEqual(shell.footer("kura"), '<footer class="foot"><span>Part of Machiya</span></footer>')
+            self.assertEqual(shell.footer("kura"), '<footer class="foot"><a href="https://machiya-kobo.github.io/" '
+                                                   'rel="noopener">Part of Machiya</a></footer>')
             self.assertEqual(shell.footer("kura", {"text": "synced", "state": "ok"}, [("/a", "A")]),
                              '<footer class="foot"><span class="status">Kura · synced</span><a href="/a">A</a>'
-                             '<span>Part of Machiya</span></footer>')
+                             '<a href="https://machiya-kobo.github.io/" rel="noopener">Part of Machiya</a></footer>')
             rows = shell.about_section("kura", "0.3.0", "synced abc", "v0.9.0 (abc)")[1]
             self.assertEqual(len(rows), 3)
             self.assertNotIn("Source", "".join(rows))
@@ -1209,7 +1214,9 @@ class ExtraRoomsTest(unittest.TestCase):
     # keeps the old key hister=, which is read as nogon.
     # v0.42.1: the person button and the Rooms menu's name row go to /settings, not /settings#account; with those two
     # hrefs put back the output hashes to 0.42.0's e97b3561…
-    UNSET_SHA256 = "7e7edce402e63c4bef964cc133571eaf7cc1bde3cacc376d286ea48aff8e2a38"
+    # v0.43.0: without a house room (and on the house itself) "Part of Machiya" links to the project's site instead of
+    # being a <span> (13 footers); with the span put back the output hashes to 0.42.1's 7e7edce4…
+    UNSET_SHA256 = "ed960f388ce7bcac7cd9bfa7cad06e3bd30a2a464ac7221201202b1e2db175fa"
 
     def env(self, value):
         from unittest import mock
