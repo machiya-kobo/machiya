@@ -9,7 +9,7 @@ How a Machiya app looks, taken from Shiori, the front door. Every app shares the
 3. **Tint only what's yours, in a mixed list.** The default card is plain. A tinted card says "this one is yours, from that room" among other things, as Shiori's All tab mixes your notes and pages into the web's results.
 4. **Every text stays at 4.5:1**, in all ten themes, dark and light, on every surface it's drawn on. The tests check the shared components; anything new gets a check too.
 5. **Title Case labels, short words, one field first.** As in [voice.md](voice.md).
-6. **No unmotivated decoration.** Every badge, dot, animation, border and label says what state a thing is in or where it goes. A normal state (synced, up, active) gets no badge or dot; only an exceptional one (stale, down, syncing) does. Nothing pulses unless work is in flight. No monospace or uppercase eyebrows, no emoji in controls, no text about how the page is built. (Settings' section headings and the sign-in's field labels keep Shiori's uppercase, the owner's call.)
+6. **No unmotivated decoration.** Every badge, dot, animation, border and label says what state a thing is in or where it goes. A normal state (synced, up, active) gets no badge or dot; only an exceptional one (stale, down, syncing) does. Nothing pulses unless work is in flight. No monospace or uppercase eyebrows, no emoji in controls, no text about how the page is built. (Settings' section headings and the sign-in's field labels keep Shiori's uppercase, the owner's call.) `tests/test_css_lint.py` fails on new uppercase, animation, gradients or `.badge`/`.live`/`.pulse` classes in `ui/machiya.css` and `site/style.css`; what's left today is an allow-list there, with a reason for each.
 
 ## Filter pills
 
