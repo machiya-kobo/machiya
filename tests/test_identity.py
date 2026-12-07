@@ -965,18 +965,18 @@ class TrustedProxiesTest(Base):
     """v0.29: vaultkit itself refuses an identity header from a peer that isn't one of the room's trusted proxies, so a
     room that forgets to strip it can't be fooled; with no trusted proxies passed, nothing changes."""
 
-    PROXY = "10.210.4.2"
+    PROXY = "198.51.100.10"
 
-    def nets(self, value="10.210.4.2/32"):
+    def nets(self, value="198.51.100.10/32"):
         return idn.trusted_proxies(value)
 
     def test_parse_and_match(self):
-        nets = idn.trusted_proxies(" 10.210.4.2/32, 192.0.2.0/24 ,fd00::1 ")
+        nets = idn.trusted_proxies(" 198.51.100.10/32, 192.0.2.0/24 ,fd00::1 ")
         self.assertEqual(len(nets), 3)
-        self.assertTrue(idn.peer_trusted("10.210.4.2", nets))
+        self.assertTrue(idn.peer_trusted("198.51.100.10", nets))
         self.assertTrue(idn.peer_trusted("::ffff:192.0.2.9", nets))           # an IPv4-mapped peer
         self.assertTrue(idn.peer_trusted("fd00::1%eth0", nets))               # a scoped address
-        self.assertFalse(idn.peer_trusted("10.210.4.3", nets))
+        self.assertFalse(idn.peer_trusted("198.51.100.11", nets))
         self.assertFalse(idn.peer_trusted("", nets))
         self.assertFalse(idn.peer_trusted("not-an-ip", nets))
         self.assertTrue(idn.peer_trusted("10.9.9.9", ()))                     # none set: any peer, as the rooms do
@@ -1023,9 +1023,9 @@ class TrustedProxiesTest(Base):
         self.assertEqual(r.principal.name, "vm")
 
     def test_load_for_reads_the_rooms_trusted_proxies(self):
-        env = {"MACHIYA_IDENTITY_FILE": self.path, "KANBAN_TRUSTED_PROXIES": "10.210.5.2/32", "KANBAN_BIND_BEHIND_PROXY": "1"}
+        env = {"MACHIYA_IDENTITY_FILE": self.path, "KANBAN_TRUSTED_PROXIES": "198.51.100.12/32", "KANBAN_BIND_BEHIND_PROXY": "1"}
         room = idn.load_for("konbini", env, bind="0.0.0.0")
-        self.assertEqual(room.trusted, idn.trusted_proxies("10.210.5.2/32"))
+        self.assertEqual(room.trusted, idn.trusted_proxies("198.51.100.12/32"))
         self.assertEqual(idn.load_for("kura", {"MACHIYA_IDENTITY_FILE": self.path}, bind="127.0.0.1").trusted, ())
         with self.assertRaisesRegex(idn.IdentityError, "KURA_TRUSTED_PROXIES"):
             idn.load_for("kura", {"MACHIYA_IDENTITY_FILE": self.path, "KURA_TRUSTED_PROXIES": "nope"}, bind="127.0.0.1")

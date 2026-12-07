@@ -875,18 +875,18 @@ class TrustedFallbackTest(unittest.TestCase):
         return a
 
     def test_untrusted_peer_gets_no_fallback(self):
-        nets = ha.trusted_proxies("10.210.4.2/32")
+        nets = ha.trusted_proxies("198.51.100.10/32")
         a = self.make(nets)
         h = Headers(("Tailscale-User-Login", "me@passkey"))
-        self.assertEqual(quiet(a.resolve, h, client="10.210.4.2").status, 200)
+        self.assertEqual(quiet(a.resolve, h, client="198.51.100.10").status, 200)
         self.assertEqual(quiet(a.resolve, h, client="10.210.4.9").status, 503)   # as with no login at all
         self.assertEqual(quiet(a.resolve, h).status, 200)                          # no peer given: as before
         self.assertEqual(a.fallback_total, 2)
 
     def test_standalone_too(self):
-        a = self.make(ha.trusted_proxies("10.210.4.2/32"), auth_url="")
+        a = self.make(ha.trusted_proxies("198.51.100.10/32"), auth_url="")
         h = Headers(("Tailscale-User-Login", "me@passkey"))
-        self.assertEqual(quiet(a.resolve, h, client="10.210.4.2").status, 200)
+        self.assertEqual(quiet(a.resolve, h, client="198.51.100.10").status, 200)
         self.assertEqual(quiet(a.resolve, h, client="192.0.2.1").status, 503)
 
     def test_none_and_empty_are_unchanged(self):
@@ -897,9 +897,9 @@ class TrustedFallbackTest(unittest.TestCase):
     def test_load_for_reads_the_rooms_trusted_proxies(self):
         env = {"NIWA_AUTH": "nogon", "NIWA_AUTH_SIGNIN_URL": SIGNIN, "NIWA_NOGON_USERS": "owner",
                "NIWA_USERS": "me@passkey", "NIWA_PUBLIC_URL": "https://niwa.example.ts.net",
-               "NIWA_AUTH_URL": "http://hl:8081", "NIWA_TRUSTED_PROXIES": "10.210.4.2/32"}
+               "NIWA_AUTH_URL": "http://hl:8081", "NIWA_TRUSTED_PROXIES": "198.51.100.10/32"}
         a = quiet(ha.load_for, "niwa", env, bind="127.0.0.1")
-        self.assertEqual(a.trusted, ha.trusted_proxies("10.210.4.2/32"))
+        self.assertEqual(a.trusted, ha.trusted_proxies("198.51.100.10/32"))
         env["NIWA_TRUSTED_PROXIES"] = "proxy"
         with self.assertRaisesRegex(IdentityError, "NIWA_TRUSTED_PROXIES"):
             quiet(ha.load_for, "niwa", env, bind="127.0.0.1")
