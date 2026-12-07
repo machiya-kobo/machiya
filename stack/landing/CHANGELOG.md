@@ -1,5 +1,10 @@
 # Changelog: machiya-landing
 
+## 0.10.0
+
+- **Empty states say what's there:** the status page's Sync with nothing to show reads "No Sync Yet" / "Nothing to show yet." (it listed the apps it was waiting for), and the launcher with no rooms reads "Nothing Here Yet" / "No rooms to show." (it named `MACHIYA_ROOMS`, which the README documents).
+- vaultkit 0.42.1 → 0.43.0: the footer's status line draws a dot only when it's stale (yellow) or down (red), not a green one when all's well; "Part of Machiya" links to the project's site, https://machiya-kobo.github.io/, on this page itself (a bare label before).
+
 ## 0.9.1
 
 - The base image (python:3.13-slim) is pinned to its current digest, with its security fixes. 0.9.0 was tagged but never built.

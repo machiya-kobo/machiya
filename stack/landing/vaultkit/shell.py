@@ -29,8 +29,9 @@ ROOMS = [   # (key, name, seal, what it is) front to back through the house, the
 NEIGHBOURS = [("nogon", "Nogon", "pages"), ("searxng", "SearXNG", "the web")]   # nogon: `hister` before 0.41
 # The house itself: the stack's front door and status page (stack/landing). Not a room in the order above: with
 # MACHIYA_ROOMS naming `machiya=<url>`, every Rooms menu ends with a "Machiya · home" row (v0.19.1) and the footer's
-# "Part of Machiya" links there; without it, nothing changes.
+# "Part of Machiya" links there; without it, there's no row and "Part of Machiya" links to SITE_URL (v0.43).
 HOUSE = ("machiya", "Machiya", "町", "home")
+SITE_URL = "https://machiya-kobo.github.io/"                              # the project's public site (the footer)
 THEMES = [("system", "System"), ("day", "Light"), ("night", "Dark")]     # the appearance (setting `theme`)
 PALETTES = palettes.CHOICES                                              # the theme (setting `palette`, v0.15)
 TEXT_SIZES = [("xsmall", "Extra Small"), ("small", "Small"), ("standard", "Standard"), ("large", "Large"),
@@ -528,7 +529,8 @@ def tabbar(tabs, current, room, links, icons=None, who="", brand=True):
 
 def footer(room, status=None, links=(), house=None):
     """status: {"text": "synced abc1234 3 min ago · 812 notes", "state": "ok|stale|down"}; links: [(href, label)].
-    house: the rooms' addresses (default: MACHIYA_ROOMS); with a `machiya` one, "Part of Machiya" links there."""
+    house: the rooms' addresses (default: MACHIYA_ROOMS); with a `machiya` one, "Part of Machiya" links there, else
+    (a standalone room, the public garden's house={}, the landing page itself) to the project's site (v0.43)."""
     _, name, _, _ = room_info(room)
     parts = []
     if status:
@@ -542,7 +544,7 @@ def footer(room, status=None, links=(), house=None):
     if home and room != HOUSE[0]:
         parts.append('<a href="%s/" class="house">Part of Machiya</a>' % e(home))
     else:
-        parts.append('<span>Part of Machiya</span>')
+        parts.append('<a href="%s" rel="noopener">Part of Machiya</a>' % e(SITE_URL))
     return '<footer class="foot">%s</footer>' % "".join(parts)
 
 
