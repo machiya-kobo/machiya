@@ -17,6 +17,7 @@ Plain, short and confident, with a wink. Say what you can do, name the real thin
 - **Confident, not salesy.** "fully featured kanban board", "a fully featured MCP server" are fine. "seamless", "effortless", "powerful", "empower", "unlock", "supercharge", "your own X for everything" are not.
 - **Credit other projects.** Say what we build on ("Powered by Nogon, SearXNG and Obsidian") and point to others' work where it fits (Nogon's official extensions, hister-safari). Never read as if we replace them.
 - **Accurate first.** Every claim matches what ships today. "Coming soon" is said as such. When the short version would be wrong, find a different short version.
+- **Copy is about the person's task.** No hint that repeats the button or field beside it, no disabled button labeled with an instruction, no internal field names or server states.
 - **No internal words for newcomers.** room, owner, shell, vaultkit, gate: only after they're explained, and never in an intro.
 - **American English.** License, color, center, behavior, labeled, canceled.
 - **Japanese once.** A name's characters appear once, at its first mention, with the meaning in English: "Kura (蔵, storehouse)". Not in headings, tables of features, or diagrams.
