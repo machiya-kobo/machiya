@@ -27,7 +27,7 @@ Turning it on changes nothing until you set `MACHIYA_IDENTITY_FILE` in a room, r
 One command writes the file and the session key, adds you as the owner and prints the settings each room needs:
 
 ```sh
-python3 -m vaultkit.identity --file /srv/machiya/identity/identity.toml setup --tailscale you@example.com
+python3 -m vaultkit.identity --file /path/to/machiya/identity/identity.toml setup --tailscale you@example.com
 ```
 
 - How you come in: `--tailscale LOGIN` (a Tailscale login), `--proxy LOGIN` (your proxy's login header value), `--password` (built-in sign-in; asks for it). Any mix; Tailscale is optional.
@@ -170,7 +170,7 @@ With the file, `*_USERS` (Konbini: `KANBAN_TAILNET_USERS`) is unused. In the com
 Every room reads the file on its own; nothing else needs to run. For Kura alone:
 
 ```sh
-python3 -m vaultkit.identity --file /srv/machiya/identity/identity.toml setup --password --rooms kura
+python3 -m vaultkit.identity --file /path/to/machiya/identity/identity.toml setup --password --rooms kura
 ```
 
 then start Kura as [its README](https://github.com/machiya-kobo/kura#quickstart) says, with the directory mounted read-only and the printed lines (`MACHIYA_IDENTITY_FILE`, `KURA_SIGNIN=1`; over plain http also `KURA_PUBLIC_URL=http://<its address>`). The same file can serve more rooms later.

@@ -126,22 +126,22 @@ mkdir -p data/kura data/niwa data/konbini data/hister   # yours, not root's: Doc
 **2. Give the apps your vault.** Niwa and Konbini write to it, so the stack keeps a copy they can push to:
 
 ```bash
-sudo mkdir -p /srv/machiya && sudo chown "$USER" /srv/machiya
-git clone --bare <your vault> /srv/machiya/vault.git
-git clone /srv/machiya/vault.git /srv/machiya/konbini-repo
+sudo mkdir -p /path/to/machiya && sudo chown "$USER" /path/to/machiya
+git clone --bare <your vault> /path/to/machiya/vault.git
+git clone /path/to/machiya/vault.git /path/to/machiya/konbini-repo
 ```
 
-`/srv/machiya/vault.git` is now the stack's vault. Add it as a remote of your vault (`git remote add machiya <this machine>:/srv/machiya/vault.git`), push your edits to it, and pull the apps' edits from it.
+`/path/to/machiya/vault.git` is now the stack's vault. Add it as a remote of your vault (`git remote add machiya <this machine>:/path/to/machiya/vault.git`), push your edits to it, and pull the apps' edits from it.
 
 **3. Fill in `.env`**
 
 | Setting | Value |
 |---|---|
-| `VAULT_REPO_URL` | `file:///srv/machiya/vault.git` (https and ssh URLs work too; Niwa needs write access, Kura only reads) |
-| `VAULT_GIT` | `/srv/machiya/vault.git` (uncomment it) |
+| `VAULT_REPO_URL` | `file:///path/to/machiya/vault.git` (https and ssh URLs work too; Niwa needs write access, Kura only reads) |
+| `VAULT_GIT` | `/path/to/machiya/vault.git` (uncomment it) |
 | `VAULT_SUBDIR` | the folder that holds your notes, if it isn't the root (uncomment it) |
 | `MACHIYA_USERNS`, `MACHIYA_NO_HEALTHCHECK` | rootless Podman only: `keep-id` and `true` |
-| `KONBINI_REPO` | `/srv/machiya/konbini-repo` |
+| `KONBINI_REPO` | `/path/to/machiya/konbini-repo` |
 | `SEARXNG_SECRET` | the output of `openssl rand -hex 32` |
 | `MACHIYA_UID`, `MACHIYA_GID` | the output of `id -u` and `id -g` |
 

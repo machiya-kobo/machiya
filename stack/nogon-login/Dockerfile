@@ -1,6 +1,6 @@
 # nogon-login (machiya-kobo/machiya stack/nogon-login): Hister's users as the one sign-in for the Machiya rooms.
 # Stdlib Python plus vaultkit (vendored here at a tag with ../../vendor.sh, like the other consumers: markdown + pyyaml).
-# Build context: this directory. Runs as uid 1000; the SQLite state lives in /data (mount /srv/nogon-login there).
+# Build context: this directory. Runs as uid 1000; the SQLite state lives in /data (mount a host directory such as /path/to/nogon-login there).
 FROM public.ecr.aws/docker/library/python:3.13-slim@sha256:168d3a5d10f2152f8e8d77b6843ac82c22a846cfefeef7afdf9aa630404e82a7
 RUN pip install --no-cache-dir "markdown>=3.11" pyyaml==6.0.3 \
  && useradd --uid 1000 --home-dir /data --no-create-home --shell /usr/sbin/nologin nogon-login
