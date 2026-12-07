@@ -210,7 +210,7 @@ def main_html(snap, history, logs, links, targets, now, tz=None):
     if snap["sync"]:
         out.append('<ul class="list card syncs">%s</ul>' % "".join(sync_row(r, now, tz) for r in snap["sync"]))
     else:
-        out.append('<div class="empty"><h2>Nothing to Show</h2><p>Sync shows up when Kura, Konbini, Niwa or Nogon answer.</p></div>')
+        out.append('<div class="empty"><h2>No Sync Yet</h2><p>Nothing to show yet.</p></div>')
     out.append('<h2 class="sechead" id="deploys">Recent Deploys</h2>')
     recent = history.recent(now)
     if recent:
@@ -450,7 +450,7 @@ def home_html(snap, links, targets, search, now, tz=None, shown=None):
     if secs:
         out.append('<h2 class="sechead today-head">Today</h2><div class="today">%s</div>' % "".join(secs))
     elif not tiles:
-        out.append('<div class="empty"><h2>Nothing Here Yet</h2><p>Rooms show up here when MACHIYA_ROOMS names them.</p></div>')
+        out.append('<div class="empty"><h2>Nothing Here Yet</h2><p>No rooms to show.</p></div>')
     out.append('</main>')
     return "".join(out)
 

@@ -520,6 +520,19 @@ class Page(Stack):
         self.assertNotIn('data-state="down"', html)
         self.assertNotIn('data-state="error"', html)
 
+    def test_empty_states_talk_to_the_person(self):
+        """With nothing configured, the status page's Sync and the launcher say so plainly: no setting names, no
+        list of the apps it waits for (the UI smells review, 2026-12-06; MACHIYA_ROOMS is documented in the README)."""
+        l = landing.Landing(landing.Config({"LANDING_AUTH": "open", "LANDING_BIND": "127.0.0.1"}), now=lambda: NOW)
+        snap = l.poll()
+        status = render.main_html(snap, l.history, l.logs, l.config.links, l.config.targets, NOW)
+        self.assertIn('<div class="empty"><h2>No Sync Yet</h2><p>Nothing to show yet.</p></div>', status)
+        home = render.home_html(snap, l.config.links, l.config.targets, "", NOW)
+        self.assertIn('<div class="empty"><h2>Nothing Here Yet</h2><p>No rooms to show.</p></div>', home)
+        for html in (status, home):
+            self.assertNotIn("MACHIYA_ROOMS", html)
+            self.assertNotIn("show up", html)
+
 
 class Server(Stack):
     def serve(self, **env):
