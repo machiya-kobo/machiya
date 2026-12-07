@@ -246,7 +246,7 @@ def trusted_proxies(value, setting="TRUSTED_PROXIES"):
         try:
             out.append(ipaddress.ip_network(part, strict=False))
         except ValueError:
-            raise IdentityError("%s: %r is not an address or network (like 10.210.4.2/32)" % (setting, part))
+            raise IdentityError("%s: %r is not an address or network (like 192.0.2.1/32)" % (setting, part))
     return tuple(out)
 
 

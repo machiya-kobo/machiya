@@ -29,8 +29,9 @@ ROOMS = [   # (key, name, seal, what it is) front to back through the house, the
 NEIGHBOURS = [("nogon", "Nogon", "pages"), ("searxng", "SearXNG", "the web")]   # nogon: `hister` before 0.41
 # The house itself: the stack's front door and status page (stack/landing). Not a room in the order above: with
 # MACHIYA_ROOMS naming `machiya=<url>`, every Rooms menu ends with a "Machiya · home" row (v0.19.1) and the footer's
-# "Part of Machiya" links there; without it, nothing changes.
+# "Part of Machiya" links there; without it, there's no row and "Part of Machiya" links to SITE_URL (v0.43).
 HOUSE = ("machiya", "Machiya", "町", "home")
+SITE_URL = "https://machiya-kobo.github.io/"                              # the project's public site (the footer)
 THEMES = [("system", "System"), ("day", "Light"), ("night", "Dark")]     # the appearance (setting `theme`)
 PALETTES = palettes.CHOICES                                              # the theme (setting `palette`, v0.15)
 TEXT_SIZES = [("xsmall", "Extra Small"), ("small", "Small"), ("standard", "Standard"), ("large", "Large"),
@@ -473,7 +474,7 @@ def switcher(room, links, cls="rooms", settings=False, who=""):
         home = '<a href="%s/" data-room="%s">%s%s<small>%s</small></a>' % (e(links[key]), key, mark(key), e(name), e(what))
     gear = ('<hr><a href="/settings"><span class="neighbour">%s</span>Settings</a>' % GLYPH["gear"]) if settings else ""
     if settings and who:
-        gear = ('<hr><a href="/settings#account" class="who"><span class="neighbour">%s</span>%s<small>signed in</small></a>'
+        gear = ('<hr><a href="/settings" class="who"><span class="neighbour">%s</span>%s<small>signed in</small></a>'
                 % (GLYPH["person"], e(who))) + gear[4:]
     if len(rows) <= 1 and not nb and not settings and not (home and room != key):
         return ""
@@ -483,15 +484,15 @@ def switcher(room, links, cls="rooms", settings=False, who=""):
 
 def header(room, nav, current, links, subtitle="", tools="", settings=True, who="", search="", below="", cls=""):
     """nav = [(href, key, label)]; tools = extra HTML before the switcher; who = the signed-in name (v0.13): a person
-    button before the gear, to the Account settings; search = search_bar(...) (v0.17): the pill under the top bar, and in it
-    from 1100px (v0.30); below = the app's own HTML for a row inside the header under the search (a stats or alert row);
+    button before the gear, to Settings at the top (v0.42.1; it went to #account); search = search_bar(...) (v0.17):
+    the pill under the top bar, and in it from 1100px (v0.30); below = the app's own HTML for a row inside the header under the search (a stats or alert row);
     cls = extra classes on the header element (a page's state)."""
     _, name, seal, _ = room_info(room)
     items = "".join(('<b class="here">%s</b>' % e(label)) if key == current else '<a href="%s">%s</a>' % (e(href), e(label))
                     for href, key, label in nav)
     gear = ('<a class="iconbtn gear" href="/settings" title="Settings" aria-label="Settings">%s</a>' % GLYPH["gear"]) if settings else ""
     if who and settings:
-        gear = ('<a class="iconbtn who" href="/settings#account" title="Signed in as %s" aria-label="Signed in as %s">%s</a>'
+        gear = ('<a class="iconbtn who" href="/settings" title="Signed in as %s" aria-label="Signed in as %s">%s</a>'
                 % (e(who), e(who), GLYPH["person"])) + gear
     return ('<header class="top%s"><div class="topbar"><a class="brand" href="/">%s'
             '<span class="word">%s</span></a>%s<nav class="nav">%s</nav><div class="tools">%s%s%s</div></div>%s%s</header>\n'
@@ -528,7 +529,8 @@ def tabbar(tabs, current, room, links, icons=None, who="", brand=True):
 
 def footer(room, status=None, links=(), house=None):
     """status: {"text": "synced abc1234 3 min ago · 812 notes", "state": "ok|stale|down"}; links: [(href, label)].
-    house: the rooms' addresses (default: MACHIYA_ROOMS); with a `machiya` one, "Part of Machiya" links there."""
+    house: the rooms' addresses (default: MACHIYA_ROOMS); with a `machiya` one, "Part of Machiya" links there, else
+    (a standalone room, the public garden's house={}, the landing page itself) to the project's site (v0.43)."""
     _, name, _, _ = room_info(room)
     parts = []
     if status:
@@ -542,7 +544,7 @@ def footer(room, status=None, links=(), house=None):
     if home and room != HOUSE[0]:
         parts.append('<a href="%s/" class="house">Part of Machiya</a>' % e(home))
     else:
-        parts.append('<span>Part of Machiya</span>')
+        parts.append('<a href="%s" rel="noopener">Part of Machiya</a>' % e(SITE_URL))
     return '<footer class="foot">%s</footer>' % "".join(parts)
 
 
