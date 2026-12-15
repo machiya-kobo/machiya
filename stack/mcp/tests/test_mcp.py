@@ -378,6 +378,21 @@ class Notes(Base):
         d = data(call(self.server, "notes_lookup", {"paths": ["Only, Comma.md"]}))
         self.assertEqual((d["notes"], d["missing"]), ([], ["Only, Comma.md"]))
 
+    def test_a_missing_note_may_be_new_and_not_synced_yet(self):
+        self.fakes["kura"].routes["/api/note"] = (404, {"error": "no such note"})
+        r = call(self.server, "notes_read", {"path": "Projects/Fresh card.md"})
+        self.assertTrue(r["isError"])
+        b = body(r)
+        self.assertIn("Kura has no note at Projects/Fresh card.md", b["error"])
+        self.assertIn("may not be in Kura yet: retry in about 5 minutes", b["error"])
+        self.assertEqual((b["code"], b["status"], b["room"]), ("not_found", 404, "kura"))
+        self.fakes["kura"].routes["/api/note"] = (500, {"error": "boom"})       # any other failure is reported as it is
+        self.assertNotIn("retry in about", body(call(self.server, "notes_read", {"path": "Projects/Fresh card.md"}))["error"])
+        d = data(call(self.server, "notes_lookup", {"paths": ["gone.md"]}))
+        self.assertIn("retry in about 5 minutes", d["missing_hint"])
+        self.fakes["kura"].routes["/api/notes"] = {"notes": [NOTE], "missing": []}
+        self.assertNotIn("missing_hint", data(call(self.server, "notes_lookup", {"paths": ["Projects/Alpha.md"]})))
+
     def test_lookup_bounds(self):
         self.assertTrue(call(self.server, "notes_lookup", {"paths": []})["isError"])
         self.assertTrue(call(self.server, "notes_lookup", {"paths": ["a.md"] * 101})["isError"])

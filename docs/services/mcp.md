@@ -161,6 +161,7 @@ No proof, or a bad one, gets **401** and never falls through to a login. A princ
 
 - A room's 403, or a 409 about tags, comes back as `isError` with `needs_owner: true` and "This is a question for the owner; don't retry with other flags."
 - Other errors come back as plain errors: a 404, a 422 (such as a card depending on itself), a repeated suggestion.
+- Kura reads the vault on a timer (`KURA_POLL`, behind the vault mirror's poll in the stack), so a note pushed a moment ago, such as a new board card's, isn't in Kura for a few minutes. `notes_read`'s 404 (`code: not_found`) says the note may be new and to retry in about 5 minutes, and `notes_lookup` adds `missing_hint` when anything is missing. `notes_update` works through its own clone, which pulls first, so it finds the note at once.
 - A read-only board (405) says so.
 
 ### Limits and the audit log

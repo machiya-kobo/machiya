@@ -53,6 +53,12 @@ def note_path(args, ctx=None):
     return path
 
 
+# Kura reads the vault on a timer (KURA_POLL, behind the vault mirror's own poll in the stack, then a re-index), so a note
+# pushed a moment ago (a new board card, a notes_create) is missing from Kura for a few minutes: say so on a 404.
+NOT_SYNCED = ("Kura reads the vault on a timer, so a note made in the last few minutes (a new board card, or notes_create) "
+              "may not be in Kura yet: retry in about 5 minutes. For an older note, check the path with notes_search.")
+
+
 def notes_search(ctx, args):
     q = arg_str(args, "q", maxlen=300)
     if not q:
@@ -68,7 +74,12 @@ def notes_search(ctx, args):
 
 def notes_read(ctx, args):
     path = note_path(args, ctx)
-    d = ctx.get("kura", "/api/note", {"path": path})
+    try:
+        d = ctx.get("kura", "/api/note", {"path": path})
+    except ToolError as e:
+        if e.extra.get("status") != 404:
+            raise
+        raise ToolError("Kura has no note at %s. %s" % (path, NOT_SYNCED), **dict(e.extra, code="not_found"))
     if not default_only(ctx, [d]):
         raise ToolError("that note is not in the default vault")
     out = compact(d)
@@ -103,7 +114,10 @@ def notes_lookup(ctx, args):
             if e.extra.get("status") != 404:
                 raise
             missing.append(p)
-    return {"notes": [compact(x) for x in default_only(ctx, found)], "missing": missing}
+    out = {"notes": [compact(x) for x in default_only(ctx, found)], "missing": missing}
+    if missing:
+        out["missing_hint"] = NOT_SYNCED
+    return out
 
 
 def notes_tags(ctx, args):
