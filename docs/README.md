@@ -31,6 +31,7 @@ Start with the [README](../README.md) for what Machiya is, then:
   - `shiori-feed/`: an RSS feed of any Nogon search, for Shiori's Subscribe ([docs](services/shiori-feed.md))
   - `shiori-ai/`: page summaries and web-search answers for Shiori on the web ([docs](services/shiori-ai.md))
   - `vault-mirror/`: one shared clone of the vault
+- **[contrib/](../contrib/)**: bits for your own machines: rc.d scripts, systemd units, and [file-import](services/file-import.md) (the files in your folders, into Nogon).
 - **[plugins/machiya/](../plugins/machiya/)**: a Claude Code plugin: the MCP server plus skills for the backlog, the weekly review, recall, garden suggestions and tidying labels.
 - **[compose/](../compose/)**: the reference compose, and [compose/dev/](../compose/dev/), the dev stack on synthetic data ([docs/dev-stack.md](dev-stack.md)).
 - **[config/](../config/)**: reference config for Nogon and SearXNG.

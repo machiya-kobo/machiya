@@ -3,6 +3,7 @@
 [Nogon](https://nogon.eu/) ([source](https://github.com/asciimoo/nogon)), called Hister until its [rename at v0.22](https://nogon.eu/posts/hister-is-now-nogon), indexes every page you visit or save. Pages come in from:
 - the browser extensions and [Shiori](https://github.com/machiya-kobo/shiori);
 - importers, for saves from other tools;
+- [file-import](file-import.md), for files on your other computers (`remote-file://<host>/…`), never a private vault's;
 - [Kura](https://github.com/machiya-kobo/kura), which pushes every note in as `label:vault`.
 
 Machiya runs Nogon unchanged. This repo holds its [reference config](../../config/nogon/), and [contracts/nogon.md](../contracts/nogon.md) says how the other services use it.

@@ -17,6 +17,7 @@ To capture pages in other browsers, use Nogon's own extension.
 - **Search scopes:** All (your top pages, your top notes, then the web), Nogon, Notes and Web. Laid out like SearXNG's results: info box, related searches, images, videos, news.
 - **Search from Safari:** keep DuckDuckGo as Safari's engine, and address-bar searches open Shiori's combined results.
 - **A note** opens in Obsidian to edit (`obsidian://open?vault=personal&file=…`), or in Kura to read. Its #tags link to Kura's tag pages.
+- **Files from your other computers** reach Nogon through [file-import](file-import.md), which never sends a private vault.
 - **Remember What You Open:** opened results go into Nogon history by URL.
 - **Summaries and answers:** Shiori's AI features, Claude on request; on the hosted pages through [shiori-ai](shiori-ai.md). Notes are always refused, by host (`kura.`, `konbini.`, `niwa.`) and by label `vault`.
 - **Settings are per device.**
