@@ -1,0 +1,14 @@
+# nogon_file_import.py as a systemd user service, started by nogon-file-import.timer (README.md, "Running").
+# Install: copy the script to ~/.local/bin/, both units to ~/.config/systemd/user/, the settings to
+# ~/.config/nogon/file-import.ini, then: systemctl --user daemon-reload && systemctl --user enable --now nogon-file-import.timer
+[Unit]
+Description=Send the folders in ~/.config/nogon/file-import.ini to Nogon (never a private vault)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/bin/nogon_file_import.py --config %h/.config/nogon/file-import.ini
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=1h

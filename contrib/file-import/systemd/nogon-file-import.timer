@@ -1,0 +1,12 @@
+# Starts nogon-file-import.service every 6 hours. Every run sends every file again, so keep it unhurried, and
+# keep it out of Nogon's backup window.
+[Unit]
+Description=Send files to Nogon every 6 hours
+
+[Timer]
+OnCalendar=00/6:20
+RandomizedDelaySec=10min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

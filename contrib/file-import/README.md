@@ -53,7 +53,7 @@ python3 nogon_file_import.py --token-file ~/.config/nogon/token \
 python3 nogon_file_import.py --config ~/.config/nogon/file-import.ini
 ```
 
-On a schedule: [`systemd/`](systemd/) has a user service and timer (Linux), [`launchd/`](launchd/) a LaunchAgent (macOS). Both read `~/.config/nogon/file-import.ini`.
+On a schedule, every 6 hours: [`systemd/`](systemd/) has a user service and timer (Linux), [`launchd/`](launchd/) a LaunchAgent (macOS). Each file says how to install it, and both read `~/.config/nogon/file-import.ini`. Every run sends every file again (the CLI replaces each document), so don't run it often, and keep it out of Nogon's backup window.
 
 ## Tests
 
