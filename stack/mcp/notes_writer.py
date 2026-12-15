@@ -220,15 +220,22 @@ class NotesWriter:
             raise ToolError("a note %s at least one tag starting with each of %s (missing: %s)"
                             % ("keeps" if keeps else "needs", ", ".join(self.rules.required_tags), ", ".join(missing)))
 
-    def check_path(self, path, creating):
+    def check_path(self, path, creating, pulled=True):
+        """The vault-relative path of a note to create or update, or a ToolError. The name rule (NAME_RE) is for new notes
+        only: a note that already exists keeps its name, whatever made it (the board names a card's note after its title,
+        `+` and accents included), as long as the file is really there and every other check passes. `pulled=False` is
+        the check before the write clone has pulled: an existing name that the rule refuses is checked again after it."""
         rel = (path or "").strip()
         if not rel or len(rel) > 200 or rel.startswith("/") or "\\" in rel or "\x00" in rel:
             raise ToolError("path is a vault-relative Folder/Name.md of at most 200 characters")
         parts = rel.split("/")
         if any(p in ("", ".", "..") or p.startswith(".") for p in parts) or not parts[-1].endswith(".md"):
             raise ToolError("path must be Folder/Name.md without '..' or hidden parts")
+        if any(ord(c) < 32 or ord(c) == 127 for c in rel):
+            raise ToolError("path has a control character")
         stem = parts[-1][:-3]
-        if not all(NAME_RE.match(p) for p in parts[:-1] + [stem]):
+        odd_name = not all(NAME_RE.match(p) for p in parts[:-1] + [stem])
+        if odd_name and creating:
             raise ToolError("names may use letters, digits, spaces and - _ . ( ) & ' , ! only")
         low = rel.lower()            # common file systems see Dir/ and dir/ as one folder
         if parts[-1].lower() == "claude.md":
@@ -265,6 +272,9 @@ class NotesWriter:
         hit = Rules.first(self.rules.never_write, real)
         if hit or os.path.basename(real) == "claude.md":
             raise ToolError("%s is never written from here: it is protected or managed by another tool" % (hit or "CLAUDE.md"))
+        if odd_name and pulled and not os.path.isfile(full):
+            raise ToolError("%s does not exist, and a new note's names may use letters, digits, spaces and - _ . ( ) & ' , ! "
+                            "only: check the path (notes_search finds a note's exact path)" % rel)
         return rel
 
     def path_of(self, rel):
@@ -367,7 +377,7 @@ class NotesWriter:
     # -- update ------------------------------------------------------------------------------------------------------
     def update(self, path, expected_version, mode, agent, text="", heading="", create_if_missing=False, join="paragraph",
                confirm=False, tags_add=(), tags_remove=(), summary=None, status=None):
-        rel = self.check_path(path, creating=False)
+        rel = self.check_path(path, creating=False, pulled=False)
         if mode not in ("append", "replace_section", "replace_body", "frontmatter"):
             raise ToolError("mode is append, replace_section, replace_body or frontmatter")
         if mode == "replace_body" and confirm is not True:
@@ -378,6 +388,7 @@ class NotesWriter:
                 raise ToolError("text is required")
         with self.lock:
             self.ready()
+            self.check_path(rel, creating=False)         # again, pulled: a name the new-note rule refuses must exist
             current = self.read(rel)
             if current is None:
                 raise ToolError("%s does not exist: create it with notes_create" % rel)

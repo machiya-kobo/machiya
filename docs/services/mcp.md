@@ -55,7 +55,7 @@ The tool descriptions carry these rules too. Claude Code asks before each call.
 
 - Default vault only.
 - Generated frontmatter, and existing tags only: a new tag is yours to make.
-- Paths and names are checked. Protected paths are refused, and managed notes are limited by the layout rules ([Configuration](#notes-layout-rules)). By default only `Templates/` and `Archive/` are protected. Cards, locked statuses and managed blocks apply only if you configure them.
+- Paths and names are checked. A new note's names use letters, digits, spaces and `- _ . ( ) & ' , !`; a note that already exists keeps its name, whatever made it (the board names a card's note after its title), and is updated by its exact path. Protected paths are refused, and managed notes are limited by the layout rules ([Configuration](#notes-layout-rules)). By default only `Templates/` and `Archive/` are protected. Cards, locked statuses and managed blocks apply only if you configure them.
 - Every update needs `expected_version`, from `notes_read`.
 - A published note needs `confirm`.
 - Frontmatter is edited by line.

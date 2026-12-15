@@ -639,6 +639,44 @@ class Symlinks(Base):
         self.assertIsNone(self.read("Inbox/Stray.md"))
 
 
+class BoardNames(Base):
+    """The name rule is for new notes only. The board names a card's note after its title ("+", accents), and that note
+    must stay editable here; every other path check still holds, and a new note still takes the rule."""
+
+    CARD = "Projects/Phone glance Café items waiting + alerts firing (widget check).md"
+    TEXT = note(["type/project", "area/projects", "area/tools"], status="backlog", extra="project: phone-glance\n")
+
+    def test_an_existing_note_with_a_plus_in_its_name_is_updated(self):
+        self.other_push(self.CARD, self.TEXT, "board: new card")      # the board pushed it; the write clone hasn't pulled yet
+        self.assertIsNone(self.read(self.CARD))
+        r = self.w.update(self.CARD, text_version(self.TEXT), "append", "t", text="Checked the widget.")
+        self.assertTrue(r["changed"] and r["pushed"])
+        self.assertTrue(self.read(self.CARD).endswith("Checked the widget.\n"))
+        self.assertEqual(git(self.origin, "show", "HEAD:personal/" + self.CARD), self.read(self.CARD))
+        self.assertIn("notes: update %s (mcp:t)" % self.CARD, git(self.origin, "log", "-1", "--format=%s"))
+
+    def test_a_new_note_with_a_plus_is_still_refused(self):
+        for bad in ("Inbox/Items waiting + alerts.md", "Inbox/Café.md", "Inbox/A+B/Note.md"):
+            self.refused(lambda bad=bad: self.create(path=bad, title="X"), "names may use")
+        self.assertIsNone(self.read("Inbox/Items waiting + alerts.md"))
+
+    def test_an_odd_name_that_does_not_exist_is_refused(self):
+        e = self.refused(lambda: self.w.update("Notes/No such + note.md", "0" * 12, "append", "t", text="x"), "does not exist")
+        self.assertIn("names may use", e.message)
+
+    def test_the_other_checks_still_hold_for_an_existing_name(self):
+        self.other_push(self.CARD, self.TEXT, "board: new card")
+        self.other_push("Notes/.hidden + x.md", self.TEXT, "a hidden note")
+        self.other_push("Templates/Odd + one.md", self.TEXT, "a template")
+        self.other_push("Notes/CLAUDE.md", "# rules\n", "rules")
+        self.w.ready()
+        for bad in ("Notes/.hidden + x.md", "Notes/../" + self.CARD, "./" + self.CARD, "Projects//Phone + x.md", "/" + self.CARD,
+                    "Projects\\Phone glance Café items waiting + alerts firing (widget check).md", self.CARD[:-3] + ".txt",
+                    "Templates/Odd + one.md", "Notes/CLAUDE.md", "Projects/Phone\n+ x.md", "Projects/" + "+" * 200 + ".md"):
+            self.refused(lambda bad=bad: self.w.update(bad, "0" * 12, "append", "t", text="x"), "")
+        self.assertEqual(self.read("Templates/Odd + one.md"), self.TEXT)
+
+
 class ThroughTheServer(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="notes-test-")
@@ -747,6 +785,26 @@ class ThroughTheServer(unittest.TestCase):
             r = T.call(self.server, "notes_create", {"title": "X", "path": p, "body": "b", "tags": ["type/idea", "area/tools"]})
             self.assertTrue(r["isError"], p)
         self.assertEqual(git(self.repo, "status", "--porcelain"), "")
+
+    def test_a_card_note_named_by_the_board_reads_and_updates(self):
+        rel, text = BoardNames.CARD, BoardNames.TEXT
+        git(self.other, "pull", "-q", "--ff-only")
+        path = os.path.join(self.other, "personal", rel)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        git(self.other, "add", "-A")
+        git(self.other, "commit", "-q", "-m", "board: new card")
+        git(self.other, "push", "-q", "origin", "HEAD")
+        self.fakes["kura"].routes["/api/note"] = lambda q: (dict(T.NOTE, path=rel, markdown=text, backlinks=[], outlinks=[])
+                                                             if q["path"] == rel else (404, {"error": "no such note"}))
+        d = T.data(T.call(self.server, "notes_read", {"path": rel}))
+        self.assertEqual(d["version"], text_version(text))
+        r = T.call(self.server, "notes_update", {"path": rel, "expected_version": d["version"], "mode": "append", "text": "Widget checked."})
+        self.assertFalse(r.get("isError"), T.data(r))
+        self.assertTrue(open(os.path.join(self.repo, "personal", rel), encoding="utf-8").read().endswith("Widget checked.\n"))
+        r = T.call(self.server, "notes_create", {"title": "Items waiting + alerts", "path": "Inbox/Items waiting + alerts.md",
+                                                 "body": "b", "tags": ["type/idea", "area/tools"]})
+        self.assertIn("names may use", T.body(r)["error"])
 
 
 if __name__ == "__main__":
