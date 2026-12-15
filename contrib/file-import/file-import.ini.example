@@ -1,0 +1,20 @@
+# nogon_file_import.py's settings: copy to ~/.config/nogon/file-import.ini and edit (README.md has each key).
+[file-import]
+# The folders to send, one per line. Any vault inside them stays home unless it's in allow_vaults.
+folders =
+    ~/Documents
+    ~/Projects
+
+# Vault roots that may be sent: your default vault or a shared one, never a private (work) vault. Empty by default.
+allow_vaults =
+
+# A file holding your Nogon token on its first line (chmod 600), filled from your secret store
+# (with pass: pass show nogon/token). Leave it out to use the CLI's own config (app.access_token).
+token_file = ~/.config/nogon/token
+
+# Nogon's address. Leave it out to use the CLI's own config.
+server_url = https://nogon.example.ts.net
+
+# extensions = .md .markdown .txt .org .pdf .docx
+# batch = 50
+# nogon = /usr/local/bin/nogon
