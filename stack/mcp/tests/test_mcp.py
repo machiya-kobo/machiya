@@ -9,7 +9,7 @@ import unittest
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, quote, urlsplit
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 import envelope   # noqa: E402
@@ -377,6 +377,24 @@ class Notes(Base):
         self.fakes["kura"].routes["/api/note"] = (404, {"error": "no such note"})
         d = data(call(self.server, "notes_lookup", {"paths": ["Only, Comma.md"]}))
         self.assertEqual((d["notes"], d["missing"]), ([], ["Only, Comma.md"]))
+
+    def test_a_path_with_parentheses_commas_and_a_plus_reaches_kura_exactly(self):
+        """Kura matches /api/note's path exactly (parse_qs-decoded): the path, the path without .md, Kura's own URL for the
+        note (quote(): %28, %2C, %20) and notes_lookup must all send the same file name."""
+        names = ["Projects/Workshop cut the friction (one approval, a stable plugin, no wrapper step).md",
+                 "Projects/Phone glance Café items waiting + alerts firing (widget check).md"]
+        self.fakes["kura"].routes["/api/note"] = lambda q: (dict(NOTE, path=q["path"], markdown="x") if q["path"] in names
+                                                             else (404, {"error": "no such note"}))
+        self.fakes["kura"].routes["/api/notes"] = lambda q: {"notes": [dict(NOTE, path=p) for p in q["paths"].split(",") if p in names],
+                                                             "missing": [p for p in q["paths"].split(",") if p not in names]}
+        for rel in names:
+            url = "https://kura.test/n/" + quote(rel[:-3])
+            for args in ({"path": rel}, {"path": rel[:-3]}, {"url": url}):
+                r = call(self.server, "notes_read", args)
+                self.assertFalse(r.get("isError"), (args, body(r)))
+                self.assertEqual(data(r)["path"], rel)
+            d = data(call(self.server, "notes_lookup", {"paths": [rel]}))
+            self.assertEqual(([n["path"] for n in d["notes"]], d["missing"]), ([rel], []))
 
     def test_a_missing_note_may_be_new_and_not_synced_yet(self):
         self.fakes["kura"].routes["/api/note"] = (404, {"error": "no such note"})
