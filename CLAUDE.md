@@ -10,6 +10,7 @@ Machiya 町家 is a set of small self-hosted apps around an Obsidian vault kept 
 | `ui/` | the shared stylesheet and script (`machiya.css`, `machiya.js`); the style guide is `docs/style-guide.md` |
 | `stack/` | small services with their own tests: `mcp` (the MCP server), `landing`, `nogon-login`, `smallweb`, `feed-import`, `code-import`, `vault-mirror`, `shiori-feed`, `shiori-ai` |
 | `plugins/machiya/` | the Claude Code plugin for the MCP server |
+| `contrib/` | client-side bits: rc.d scripts, systemd units, and `file-import` (files on your computers into Nogon) |
 | `docs/` | architecture, principles, services, API contracts (`docs/contracts/`), the frontmatter schema, install guides |
 | `compose/` | the reference stack (`compose.yml`) and a dev stack with dummy data (`compose/dev/`) |
 | `sample-vault/` | the demo vault every test and screenshot uses |
@@ -22,6 +23,7 @@ Machiya 町家 is a set of small self-hosted apps around an Obsidian vault kept 
 python3 -m venv .venv && .venv/bin/pip install 'markdown>=3.7' pyyaml
 .venv/bin/python -m unittest tests.test_vaultkit
 for d in stack/*/; do (cd "$d" && ../../.venv/bin/python -m unittest discover -s tests) || echo "FAILED: $d"; done
+(cd contrib/file-import && ../../.venv/bin/python -m unittest discover -s tests) || echo "FAILED: file-import"
 ```
 
 Python 3.11 or later. `tests/test_private_names.py` is skipped unless you have the maintainers' list of names; that's expected.

@@ -12,6 +12,7 @@ python3 -m venv .venv && .venv/bin/pip install 'markdown>=3.11' pyyaml
 for s in mcp landing nogon-login smallweb feed-import code-import; do
   ( cd stack/$s && ../../.venv/bin/python -m unittest discover -s tests ) || echo "FAILED: $s"
 done
+( cd contrib/file-import && ../../.venv/bin/python -m unittest discover -s tests ) || echo "FAILED: file-import"
 ```
 
 Add a test with every change. smallweb's tests also need `openssl`. `tests.test_vaultkit` also checks that a vendored copy matches its manifest (it creates a throwaway git repository for that, so it needs `git`).
