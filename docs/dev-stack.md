@@ -179,7 +179,7 @@ CGO_ENABLED=1 go126 build -trimpath -ldflags "-s -w" -o nogon .
 ./nogon --version                      # nogon version v0.22.0
 ```
 
-These are upstream's Dockerfile steps without its Linux-only static linking (`-linkmode external -extldflags -static`, `-tags netgo,osusergo`). The same recipe with Hister v0.20.0 (`asciimoo/hister`, the `@hister/*` workspaces) was proven on FreeBSD 15.1 (2026-10-05, below); v0.22.0 is not yet built there. If `npm ci` fails on FreeBSD, build the UI on Linux (the same two npm commands, or `podman run --rm -v $PWD:/app -w /app node:24 sh -c '…'`) and copy `webui/app/build/` over: it is plain HTML, CSS and JavaScript. Then `tools/dev-test tv-freebsd --packages --native --nogon-bin ./nogon`. OpenBSD and NetBSD: the same steps with their Go 1.26 and Node packages, unchecked.
+These are upstream's Dockerfile steps without its Linux-only static linking (`-linkmode external -extldflags -static`, `-tags netgo,osusergo`). The same recipe with Hister v0.20.0 (`asciimoo/hister`, the `@hister/*` workspaces) was proven on FreeBSD 15.1 (2026-10-05, below), and Nogon v0.22.0 was built there with it unchanged on 2026-12-16 (go126 1.26.12, node 24.24.0, npm ci native). If `npm ci` fails on FreeBSD, build the UI on Linux (the same two npm commands, or `podman run --rm -v $PWD:/app -w /app node:24 sh -c '…'`) and copy `webui/app/build/` over: it is plain HTML, CSS and JavaScript. Then `tools/dev-test tv-freebsd --packages --native --nogon-bin ./nogon`. OpenBSD and NetBSD: the same steps with their Go 1.26 and Node packages, unchecked.
 
 The dev stack needs Nogon v0.22 or later natively too: `./dev init` makes the owner with `nogon user create --offline` (v0.22 dropped `create-user`), and the seed and the checks send `Origin: nogon://`.
 
@@ -301,7 +301,7 @@ Haiku has no Docker or Podman, so the dev stack runs there with `--native`. What
   - **revert the VM between runs**: a second run on the same VM can hit `Address already in use` (stale sockets);
 
   Python's own test suite skips its threading, socket and http.server tests on Haiku (they hang on some VMs), so the threaded stdlib servers are the thing to watch.
-- **FreeBSD: a native build works** (proven 2026-10-05 with Hister v0.20.0, go126 1.26.7 + node24, the recipe above, 16/16 with what is now `--nogon-bin`; Nogon v0.22.0 not yet built there).
+- **FreeBSD: a native build works** (proven 2026-10-05 with Hister v0.20.0, go126 1.26.7 + node24, the recipe above, 16/16 with what is now `--nogon-bin`; Nogon v0.22.0 built the same way on 2026-12-16 with go126 1.26.12 and node 24.24.0, dev-native 22/22). The fleet nightly's FreeBSD legs use that binary.
 - **Nogon on Haiku: not natively, so borrow one.** HaikuPorts has a Go 1.26 fork with cgo, but Nogon's search index (bleve) needs `mmap-go` and `golang.org/x/sys/unix`, which have no Haiku support upstream. Run the Haiku stack with `--nogon-via` (above): another test VM keeps a dev stack up, and Haiku's 127.0.0.1:19224 is a tunnel to its Nogon. The same layout passed on FreeBSD:
 
   ```sh
