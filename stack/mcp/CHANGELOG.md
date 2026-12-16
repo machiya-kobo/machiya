@@ -1,5 +1,12 @@
 # Changelog: machiya-mcp
 
+## 0.14.0
+
+- **`notes_update` edits an existing note whatever its name.** The name rule (letters, digits, spaces and `- _ . ( ) & ' , !`) is now for new notes only: the board names a card's note after its title, so a card with `+` or an accent in its title got a note that `notes_update` refused. The path is checked before the write clone pulls and again after, so a note the board pushed a moment ago is found; a name the rule refuses must exist. Every other check stays (length, no leading `/`, backslash, control characters, no empty, `.`, `..` or hidden part, `.md`, `CLAUDE.md`, the never-write rules, symlinks). `notes_create` keeps the rule.
+- **A 404 from `notes_read` says the note may be new.** Kura reads the vault on a timer, so a note pushed a few minutes ago (a new board card, `notes_create`) isn't in Kura yet. The error names the path, says to retry in about 5 minutes or check the path with `notes_search`, and carries `code: "not_found"`. `notes_lookup` adds the same text as `missing_hint` when anything is missing.
+- A test pins that a path with `(`, `,`, `+` and an accent reaches Kura exactly as written (by path, bare stem, Kura's URL and `notes_lookup`).
+- vaultkit 0.41.0 → 0.43.1 (no change to the server's tools; the trusted-proxy error's example is a documentation address).
+
 ## 0.13.0
 
 - Stage 2 of Konbini's Now page: repos on cards (owner, 2026-11-21). A repo matches as the frontmatter schema says: case-insensitive, a bare name or a URL's last segment with `.git` dropped.
