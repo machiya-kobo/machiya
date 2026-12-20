@@ -1,0 +1,65 @@
+# Blog repo (read by Niwa)
+
+A Jekyll blog whose repository is also an Obsidian vault. Niwa can read it as a second source, beside the vault it gardens, and show the blog's posts on its desk. The blog's own tools own this format; the blog's README defines it. Niwa reads only what is below. A change here goes through the Machiya lead: readers first, writers after.
+
+Niwa works out every state from the files in git (the main branch and the publish branch), never from the prepare step's report.
+
+## Branches
+
+- `main`: what the author writes, drafts included.
+- `publish`: what the public host serves, built from `main` by the blog's publish step with drafts and withheld files left out.
+
+## Post states
+
+| State | Where | `published` |
+|---|---|---|
+| Draft | `_drafts/<any name>.md` | `false`, or no line |
+| Ready (the author flipped it; the next prepare run turns it into a held post) | `_drafts/<any name>.md` | `true` |
+| Held, waiting for its publish approval | `_posts/YYYY-MM-DD-<slug>.md`, **not** on `publish` | `false` |
+| Unpublishing (the author withdrew a live post; the next publish removes it) | `_posts/YYYY-MM-DD-<slug>.md`, **also** on `publish` | `false` |
+| Live | `_posts/YYYY-MM-DD-<slug>.md` (or `.html` for old posts) | no line, or `true` |
+
+The blog's prepare step turns each ready draft into a dated post held at `published: false`. Its release step removes that line once the post's publish approval is granted. Niwa never runs either step.
+
+Pages (`_pages/*.md`, `index.md`, `404.md`) can also say `published: false` and are withheld the same way. They are pages, not posts.
+
+Niwa passes over:
+- `_templates/`;
+- sync-conflict copies named `<name> (phone conflict <date>).md`, which are never published.
+
+## Frontmatter Niwa reads
+
+**Posts** (`_posts/`):
+- **Date:** comes from the file name `YYYY-MM-DD-<slug>`, never from frontmatter. The URL is `/blog/YYYY/<slug>/`.
+- `title`, `description`, `category`, `tags`: `tags` is one line, space-separated and lowercase. Many old posts have no `description` or `tags`.
+- `layout` and `redirect_from` are the blog's own.
+- **Old posts:** these are `.html` with frontmatter. Niwa never changes them.
+
+**Drafts** (`_drafts/`):
+- **File name:** any. A missing `title` falls back to the file name.
+- **Fields that may be empty until ready:** `description`, `category` and `tags`.
+- **Tags:** a draft's `tags` may be a YAML list (Obsidian's Properties panel writes one); prepare rewrites it to one line.
+- **Date:** `date: "YYYY-MM-DD"` may be absent, in which case prepare uses its run date.
+- **Optional overrides:** `slug:` sets the URL slug and `topic:` sets the image folder.
+
+Other keys are the blog's and are passed over.
+
+## What Niwa may write
+
+Niwa doesn't write to the blog repo while it only reads it. If it is later given write access, it writes exactly one change: a draft's `published` to `true`, as one commit rebased onto the author's changes. It never edits a body, never touches `_posts/` or `publish`, and never pushes to the blog's public host. Publishing stays with the blog's own prepare step, its publish approval and its release step.
+
+## `niwa check`, as the blog calls it
+
+The blog's own checks are the gate. They run unattended and never depend on Niwa. The blog may also run `niwa check <file>...` when it is installed, and treat a failure to run as a warning.
+
+On stdout it prints, for each file:
+
+```json
+{"file": "_drafts/example.md", "findings": [{"line": 12, "severity": "error", "rule": "tailnet-name", "message": "a tailnet name"}]}
+```
+
+It exits 0 when clean or with warnings only, 1 on any error and 2 on a usage error. **A message never repeats the matched value** (the output goes into approval cards and agent messages): it names the rule and the line.
+
+## Prepare's report
+
+The prepare step prints JSON: `{"posts": [{"title", "post", "url", "draft", "images", "removed", "files"}], "cleaned": [], "errors": [], "warnings": [], "dry_run": false}`. Changes to it are additive only. It is the input for the publish approval, not for Niwa.
