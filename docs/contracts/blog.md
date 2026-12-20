@@ -15,7 +15,7 @@ Niwa works out every state from the files in git (the main branch and the publis
 |---|---|---|
 | Draft | `_drafts/<any name>.md` | `false`, or no line |
 | Ready (the author flipped it; the next prepare run turns it into a held post) | `_drafts/<any name>.md` | `true` |
-| Held, waiting for its publish approval | `_posts/YYYY-MM-DD-<slug>.md`, **not** on `publish` | `false` |
+| Held, waiting for its publish approval | `_posts/YYYY-MM-DD-<slug>.md` (subfolders such as `_posts/YYYY/` count too), **not** on `publish` | `false` |
 | Unpublishing (the author withdrew a live post; the next publish removes it) | `_posts/YYYY-MM-DD-<slug>.md`, **also** on `publish` | `false` |
 | Live | `_posts/YYYY-MM-DD-<slug>.md` (or `.html` for old posts) | no line, or `true` |
 
@@ -50,15 +50,15 @@ Niwa doesn't write to the blog repo while it only reads it. If it is later given
 
 ## `niwa check`, as the blog calls it
 
-The blog's own checks are the gate. They run unattended and never depend on Niwa. The blog may also run `niwa check <file>...` when it is installed, and treat a failure to run as a warning.
+The blog's own checks are the gate. They run unattended and never depend on Niwa. The blog may also run `python3 <niwa>/app/niwa.py check <file>...` when Niwa is installed, and treat a failure to run as a warning. It sends nothing to archive.org unless `NIWA_ARCHIVE=wayback` is set explicitly, so a draft's links stay put until it is published.
 
-On stdout it prints, for each file:
+On stdout it prints one JSON object per line for each file (JSON Lines), with the path as given. A finding's `severity` is `error` or `warning`:
 
 ```json
 {"file": "_drafts/example.md", "findings": [{"line": 12, "severity": "error", "rule": "tailnet-name", "message": "a tailnet name"}]}
 ```
 
-It exits 0 when clean or with warnings only, 1 on any error and 2 on a usage error. **A message never repeats the matched value** (the output goes into approval cards and agent messages): it names the rule and the line.
+It exits 0 when clean or with warnings only, 1 on any error finding, 2 on a usage error (including a file it can't read) and 3 when it can't run at all (nothing on stdout; the blog treats 2 and 3 as a warning, never as a passed check). **A message never repeats the matched value** (the output goes into approval cards and agent messages): it names the rule and the line.
 
 ## Prepare's report
 
