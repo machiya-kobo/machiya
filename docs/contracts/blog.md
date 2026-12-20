@@ -46,7 +46,7 @@ Other keys are the blog's and are passed over.
 
 ## What Niwa may write
 
-Niwa doesn't write to the blog repo while it only reads it. If it is later given write access, it writes exactly one change: a draft's `published` to `true`, as one commit rebased onto the author's changes. It never edits a body, never touches `_posts/` or `publish`, and never pushes to the blog's public host. Publishing stays with the blog's own prepare step, its publish approval and its release step.
+Niwa doesn't write to the blog repo unless it is given its own write key. With one, it writes exactly one change, only when the owner presses Publish on a draft: that draft's `published` set to `true` (the line changed in place, or added to the front matter when there is none), as one commit on `main` rebased onto the author's latest changes. If the draft changed state or was removed since the page was drawn, Niwa refuses and writes nothing. It never edits a body, never touches `_posts/` or `publish`, and never pushes to the blog's public host. Publishing stays with the blog's own prepare step, its publish approval and its release step.
 
 ## `niwa check`, as the blog calls it
 
@@ -59,6 +59,21 @@ On stdout it prints one JSON object per line for each file (JSON Lines), with th
 ```
 
 It exits 0 when clean or with warnings only, 1 on any error finding, 2 on a usage error (including a file it can't read) and 3 when it can't run at all (nothing on stdout; the blog treats 2 and 3 as a warning, never as a passed check). **A message never repeats the matched value** (the output goes into approval cards and agent messages): it names the rule and the line.
+
+## Publish-card state (read by Niwa)
+
+The blog's host publishes each held post's publish-approval state as a read-only JSON file next to its preview, at `<preview>/_preview/publish.json`:
+
+```json
+{"posts": {"_posts/2026/2026-12-18-example.md": {"state": "pending", "approval": "<approval id>", "asked": "2026-12-18T20:00:00Z", "answered": null}}}
+```
+
+- **Keys:** post paths on `main`.
+- **`state`:** `pending`, `approved`, `declined`, `expired` or `published`.
+- **Timestamps:** `asked` and `answered` are ISO 8601 UTC, or `null`.
+- **Changes:** additive only.
+
+A missing file, a missing post or an unknown state means nothing to show. Niwa never acts on it: it only shows it.
 
 ## Prepare's report
 
