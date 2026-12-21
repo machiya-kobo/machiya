@@ -21,7 +21,8 @@ off). The order of checks, first match decides:
    loop guard's page links to the plain sign-in page;
 4. unavailable (the helper or Nogon unreachable, a 5xx, or user handling off): with `<P>_AUTH_FALLBACK=tailscale` a
    Tailscale-User-Login in `<P>_USERS` is admitted as the owner, with a banner and nothing cached; with `none` (Kura)
-   the answer is 503.
+   the answer is 503. Only for a browser (v0.44): a request with this room's own cookie, or with no credential. One
+   that presents a token or an id (a header, or the legacy cookie) gets the 503.
 
 "Signed out" (the helper's 401) never falls back: only "nobody answered" does. A Nogon username outside
 `<P>_NOGON_USERS` is a 403 (OAuth creates other accounts on its own), never a fallback and never a redirect.
@@ -616,7 +617,12 @@ class NogonAuth:
             res = self._signed_out(is_page, path, guard_set, from_cookie, headers)
             res.error = outcome[1] if len(outcome) > 1 else ""
             return res
-        return self._unavailable(headers, UNAVAILABLE)
+        if kind == "room" and from_cookie:          # this room's own cookie: a browser, so the tailnet login may do
+            return self._unavailable(headers, UNAVAILABLE)
+        # v0.44: anything else that nobody can check now is refused, never passed over for the tailnet login: a token,
+        # an app's id, and an id in the legacy shared cookie, which could be an app's
+        return Result(None, 503, UNAVAILABLE, signin=self.signin_location("/"),
+                      actor="token:-" if kind in ("token", "rtoken") else "app:-")
 
     @staticmethod
     def _via(kind, from_cookie, said):

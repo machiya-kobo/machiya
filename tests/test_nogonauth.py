@@ -432,7 +432,8 @@ class ResolveTest(unittest.TestCase):
                 def slow(*args):
                     raise TimeoutError("timed out")
                 a.fetch = slow
-            r = quiet(a.resolve, Headers(("Cookie", "machiya_sso=" + SID), ("Tailscale-User-Login", "Me@Passkey")))
+            r = quiet(a.resolve, Headers(("Cookie", "__Host-machiya_sso_niwa=" + RSID),
+                                         ("Tailscale-User-Login", "Me@Passkey")))
             self.assertEqual((r.status, r.reason, r.banner, r.actor), (200, "fallback", True, "fallback:Me@Passkey"),
                              setup)
             self.assertEqual(r.principal.uid, tailscale_uid("me@passkey"))
@@ -441,11 +442,11 @@ class ResolveTest(unittest.TestCase):
     def test_unavailable_fallback_refusals(self):
         a, h, _ = make()
         h.down = True
-        self.assertEqual(quiet(a.resolve, self.cookie()).status, 503)                        # no Tailscale login
-        r = quiet(a.resolve, Headers(("Cookie", "machiya_sso=" + SID), ("Tailscale-User-Login", "other@x")))
+        mine = ("Cookie", "__Host-machiya_sso_niwa=" + RSID)
+        self.assertEqual(quiet(a.resolve, Headers(mine)).status, 503)                        # no Tailscale login
+        r = quiet(a.resolve, Headers(mine, ("Tailscale-User-Login", "other@x")))
         self.assertEqual(r.status, 403)
-        r = quiet(a.resolve, Headers(("Cookie", "machiya_sso=" + SID), ("Tailscale-User-Login", "me@passkey"),
-                                     ("Tailscale-User-Login", "me@passkey")))
+        r = quiet(a.resolve, Headers(mine, ("Tailscale-User-Login", "me@passkey"), ("Tailscale-User-Login", "me@passkey")))
         self.assertEqual(r.status, 503)                                                         # sent twice
         self.assertEqual(a.fallback_total, 0)
 
@@ -848,6 +849,30 @@ class CredentialKindTest(unittest.TestCase):
                 r, _ = self.ask(who, how, helper)
                 self.assertEqual((r.status, r.principal.via, r.principal.at_browser, r.actor, r.from_cookie),
                                  (200, via, via == "nogon", via + ":owner", "cookie" in how), (helper, who, how))
+
+    def test_who_falls_back_with_the_helper_down(self):
+        """Only a browser: the room's own cookie, or no credential at all. A token or an id nobody can check now is
+        refused, with the tailnet login beside it or not."""
+        for who, how, actor in (("browser", "header", "app:-"), ("browser", "legacy cookie", "app:-"),
+                                ("app", "header", "app:-"), ("app", "legacy cookie", "app:-"), ("room", "header", "app:-"),
+                                ("token", "header", "token:-"), ("nogon token", "header", "token:-"),
+                                ("nogon token", "access header", "token:-")):
+            r, a = self.ask(who, how, "down")
+            self.assertEqual((r.status, r.reason, r.principal, r.actor, r.location, r.banner, a.fallback_total),
+                             (503, "unavailable", None, actor, None, False, 0), (who, how))
+            self.assertEqual(json.loads(a.respond(r, is_page=False)[2])["error"], "sign-in is unavailable")
+        r, a = self.ask("room", "room cookie", "down")
+        self.assertEqual((r.status, r.principal.via, r.principal.at_browser, a.fallback_total), (200, "fallback", True, 1))
+        a, h, _ = make()
+        h.down = True
+        self.assertEqual(quiet(a.resolve, Headers(LOGIN)).principal.via, "fallback")
+        # Nogon's user handling off is "nobody can check" too
+        a, h, _ = make()
+        h.default = (503, b'{"reason":"user-handling-off"}')
+        self.assertEqual(quiet(a.resolve, self.sent("header", RTOK)).status, 503)
+        # a header decides before the room's cookie, which doesn't make up for it
+        r = quiet(a.resolve, Headers(("Authorization", "Bearer " + RTOK), ("Cookie", "__Host-machiya_sso_niwa=" + RSID), LOGIN))
+        self.assertEqual((r.status, a.fallback_total), (503, 0))
 
     def test_only_a_room_session_fits_the_rooms_cookie(self):
         for helper in ("up", "old", "down"):
