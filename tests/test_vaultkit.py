@@ -1425,6 +1425,51 @@ class GitSyncTest(unittest.TestCase):
         self.assertEqual(self.sync.ahead(), 0)
         self.assertTrue(self.pulled)
 
+    def raw(self, repo, rel, data=None):
+        path = os.path.join(repo, rel)
+        if data is None:
+            with open(path, "rb") as f:
+                return f.read()
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "wb") as f:
+            f.write(data)
+
+    def test_a_replay_keeps_every_byte_it_does_not_change(self):
+        """v0.44: CRLF line ends, bytes that aren't UTF-8 and a U+2028 inside a JSON string come through a replay."""
+        note, events = "personal/Dos.md", ".garden/events/2026-09.jsonl"
+        start = b"---\r\ntitle: Dos\r\ngrowth: seedling\r\n---\r\nline one\r\ncaf\xe9\r\n"
+        self.raw(self.theirs, note, start)
+        self.raw(self.theirs, events, b'{"n": 1}\n')
+        git(self.theirs, "add", "-A")
+        git(self.theirs, "commit", "-qm", "start")
+        git(self.theirs, "push", "-q")
+        self.assertTrue(self.sync.pull())
+        self.raw(self.theirs, note, start.replace(b"growth: seedling", b"growth: budding").replace(b"one", b"1"))
+        self.raw(self.theirs, events, b'{"n": 1}\n{"n": 2}\n')
+        git(self.theirs, "commit", "-qam", "theirs")
+        git(self.theirs, "push", "-q")
+        line = '{"n": 3, "s": "a\u2028b\u0085c"}\n'.encode()
+        self.raw(self.ours, note, start.replace(b"growth: seedling", b"growth: evergreen"))
+        self.raw(self.ours, events, b'{"n": 1}\n' + line)
+        self.sync.touch("grow Dos")
+        self.sync.commit()
+        self.assertTrue(self.sync.pull())
+        self.assertEqual(self.raw(self.ours, note),
+                         start.replace(b"growth: seedling", b"growth: evergreen").replace(b"one", b"1"))
+        got = self.raw(self.ours, events)
+        self.assertEqual(sorted(got.split(b"\n")), sorted(b'{"n": 1}\n{"n": 2}\n'.split(b"\n") + [line.strip(b"\n")]))
+
+    def test_a_staged_file_that_is_not_utf8_is_committed(self):
+        self.raw(self.ours, "personal/Old.md", b"caf\xe9\n")
+        self.sync.touch("add Old")
+        self.sync.commit()
+        self.assertEqual(self.sync.ahead(), 1)
+        self.assertEqual(self.sync.pending, [])
+        self.raw(self.ours, "personal/Old.md", b"caf\xe9\n<<<<<<< ours\n")      # and a marker is still seen
+        self.sync.touch("break Old")
+        self.sync.commit()
+        self.assertIn("conflict markers", self.sync.error)
+
 
 class ShellTest(unittest.TestCase):
     ENV = {"MACHIYA_ROOMS": "shiori=https://shiori.t/, konbini=https://konbini.t,niwa=https://niwa.t,kura=https://kura.t,"
