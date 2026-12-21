@@ -30,7 +30,13 @@ def shown(rel):
 
 
 UNREADABLE_FRONT = "its frontmatter can't be read; shown without it"
+BAD_NAME = "left out: its name isn't UTF-8"
 BIG = "left out: it is larger than %d bytes" % MAX_NOTE
+
+
+def good_name(rel):
+    """Can this path be written in a page or a link (v0.44)? One whose bytes aren't UTF-8 can't."""
+    return rel.isascii() or shown(rel) == rel
 
 
 def read_notes(root, skipped=None):
@@ -64,7 +70,8 @@ def read_notes(root, skipped=None):
                 if hit and hit[0] == key:
                     fm, text, why = hit[1:]
                 else:
-                    fm, text, why = _read_note(full) if st.st_size <= MAX_NOTE else ({}, None, BIG)
+                    why = BAD_NAME if not good_name(rel) else BIG if st.st_size > MAX_NOTE else ""
+                    fm, text, why = ({}, None, why) if why else _read_note(full)
                     if why and not (hit and hit[3] == why):
                         print("vault: %s: %s" % (shown(rel), why), flush=True)
                 # a file changed this close to now could change again within the same timestamp tick, unseen: read

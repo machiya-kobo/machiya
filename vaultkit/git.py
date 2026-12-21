@@ -19,8 +19,14 @@ def redact(text):
 
 def failure(args, e):
     """The one-line description of a failed git call: no `-c user.*` values, no credentials in URLs."""
-    return redact("git %s failed: %s" % (" ".join(a for a in args if not a.startswith("user.")),
-                                         (getattr(e, "stderr", "") or str(e)).strip()))
+    text = "git %s failed: %s" % (" ".join(a for a in args if not a.startswith("user.")),
+                                  (getattr(e, "stderr", "") or str(e)).strip())
+    return redact(text.encode("utf-8", "backslashreplace").decode())         # v0.44: a name in it may not be UTF-8
+
+
+# v0.44: how git's output is read. Bytes that aren't UTF-8 (a file name, a note in another encoding) come through as
+# Python's own escapes, which os and open() turn back into the same bytes, instead of an exception.
+TEXT = {"encoding": "utf-8", "errors": "surrogateescape"}
 
 
 class Git:
@@ -34,7 +40,7 @@ class Git:
         URL, and kept in self.error until the next call that works)."""
         try:
             env = dict(os.environ, **self.env) if self.env else None
-            out = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True,
+            out = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, **TEXT,
                                  timeout=timeout, check=True, env=env).stdout
             self.error = ""
             return out

@@ -1333,6 +1333,37 @@ def git(cwd, *args):
                           capture_output=True, text=True).stdout
 
 
+class OddNamesTest(unittest.TestCase):
+    """v0.44: a file whose name isn't UTF-8 is left out and listed; everything else, dates included, is indexed."""
+
+    def test_a_name_that_is_not_utf8(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            base = os.fsencode(os.path.join(tmp, "personal"))
+            try:
+                for name in (b"caf\xe9.md", b"caf\xe9.png"):
+                    with open(os.path.join(base, name), "wb") as f:
+                        f.write(b"[[Widget]]\n")
+            except OSError:
+                self.skipTest("this file system takes UTF-8 names only")
+            with open(os.path.join(tmp, "personal", "caf\u00e9 two.md"), "w", encoding="utf-8") as f:
+                f.write("fine\n")
+            git(tmp, "add", "-A")
+            git(tmp, "commit", "-qm", "names", "--date", "2026-03-04T00:00:00")
+            v = vaultkit.Vault(tmp, "personal")
+            v.index()
+            self.assertIn("Projects/Widget.md", v.notes)
+            self.assertIn("caf\u00e9 two.md", v.notes)
+            self.assertTrue(v.tended["caf\u00e9 two.md"])
+            self.assertEqual(sorted(v.skipped), ["caf\\xe9.md", "caf\\xe9.png"])
+            for known in (v.notes, v.tended, v.assets, v.assets.values(), v.skipped, v.backlinks):
+                "".join(known).encode("utf-8")                       # nothing a page or a log can't write
+
+    def test_a_failure_that_names_one_can_be_printed(self):
+        from vaultkit.git import failure
+        failure(["add", "caf\udce9.md"], ValueError("caf\udce9.md")).encode("utf-8")
+
+
 class GitSyncTest(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp()

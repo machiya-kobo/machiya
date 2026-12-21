@@ -22,7 +22,7 @@ import markdown
 
 from .git import Git
 from .limits import MAX_RENDER, TOO_LARGE, TooLarge, convert
-from .notes import FRONT_RE, LINK_RE, Note, e, read_notes, safe_path, shown
+from .notes import BAD_NAME, FRONT_RE, LINK_RE, Note, e, good_name, read_notes, safe_path, shown
 from .regions import visible
 from .sanitize import clean
 
@@ -122,7 +122,11 @@ class Vault:
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for name in filenames:
                 if name.lower().endswith(IMAGE_EXT) and not os.path.islink(os.path.join(dirpath, name)):   # v0.22
-                    assets.setdefault(name, os.path.relpath(os.path.join(dirpath, name), self.root))
+                    rel = os.path.relpath(os.path.join(dirpath, name), self.root)
+                    if good_name(rel):
+                        assets.setdefault(name, rel)
+                    else:
+                        failed[shown(rel)] = BAD_NAME                                # v0.44: no page could link to it
         for n in notes.values():
             for name in targets[n.rel]:
                 target = resolve_in(by_name, name)
@@ -177,13 +181,13 @@ class Vault:
                        self.subdir or ".")
         dates, times, current = {}, {}, None
         prefix = self.subdir + "/" if self.subdir else ""
-        for line in out.splitlines():
+        for line in out.split("\n"):
             if line.startswith("@"):
                 day, _, at = line[1:].partition(" ")
                 current = (day, int(at) if at.isdigit() else 0)
             elif line and line.startswith(prefix) and current:
                 rel = line[len(prefix):]
-                if rel not in dates:
+                if rel not in dates and good_name(rel):
                     dates[rel], times[rel] = current
         return dates, times
 
