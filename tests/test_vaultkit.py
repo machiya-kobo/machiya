@@ -605,6 +605,55 @@ class MirrorTest(unittest.TestCase):
         self.assertNotIn("s3cret", env["GIT_CONFIG_VALUE_0"])   # base64'd, never plain
         self.assertEqual(vaultkit.auth_env(""), {})
 
+    def test_the_token_is_for_the_remotes_own_address(self):
+        from vaultkit.git import origin
+        for url, want in (("https://Forge.example/o/r.git", "https://forge.example"), ("http://u:p@[::1]:3000/r", "http://[::1]:3000"),
+                          ("ssh://git@forge.example/r", ""), ("git@forge.example:o/r", ""), ("../r.git", ""), ("https://[bad", ""),
+                          ("https://h:99999/", ""), ("", "")):
+            self.assertEqual(origin(url), want, url)
+        env = vaultkit.auth_env("s3cret", url="https://forge.example:3000/o/r.git")
+        self.assertEqual(env["GIT_CONFIG_KEY_0"], "http.https://forge.example:3000/.extraHeader")
+        self.assertEqual((env["GIT_CONFIG_KEY_1"], env["GIT_CONFIG_VALUE_1"]), ("http.followRedirects", "false"))
+        self.assertEqual(vaultkit.auth_env("s3cret", url="ssh://git@forge.example/r"), {})
+
+    def test_the_token_never_follows_a_redirect(self):
+        import base64
+        import http.server
+        import threading
+        seen, there = [], []
+
+        class Elsewhere(http.server.BaseHTTPRequestHandler):
+            def do_GET(self):
+                there.append(self.headers.get("Authorization"))
+                self.send_error(404)
+            do_POST = do_GET
+
+            def log_message(self, *args):
+                pass
+
+        class Forge(Elsewhere):
+            def do_GET(self):
+                seen.append(self.headers.get("Authorization"))
+                self.send_response(302)
+                self.send_header("Location", "http://127.0.0.1:%d%s" % (other.server_port, self.path))
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+        other, forge = (http.server.ThreadingHTTPServer(("127.0.0.1", 0), h) for h in (Elsewhere, Forge))
+        try:
+            for s in (other, forge):
+                threading.Thread(target=s.serve_forever, daemon=True).start()
+            with tempfile.TemporaryDirectory() as tmp:
+                m = vaultkit.Mirror("http://127.0.0.1:%d/o/r.git" % forge.server_port, os.path.join(tmp, "m"), token="s3cret")
+                self.assertEqual(m.update(), ("", False))
+                self.assertTrue(m.failed)
+                self.assertNotIn("s3cret", m.failed)
+            self.assertEqual(there, [])
+            self.assertIn("Basic " + base64.b64encode(b"token:s3cret").decode(), seen)
+        finally:
+            for s in (other, forge):
+                s.shutdown()
+                s.server_close()
+
 
 class SymlinkTest(unittest.TestCase):
     """KURA-2 (sweep 2026-10): a symlink committed to the vault is never followed: not read as a note, not indexed as an
