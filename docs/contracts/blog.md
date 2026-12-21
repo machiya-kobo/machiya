@@ -32,7 +32,8 @@ Niwa passes over:
 **Posts** (`_posts/`):
 - **Date:** comes from the file name `YYYY-MM-DD-<slug>`, never from frontmatter. The URL is `/blog/YYYY/<slug>/`.
 - `title`, `description`, `category`, `tags`: `tags` is one line, space-separated and lowercase. Many old posts have no `description` or `tags`.
-- `layout` and `redirect_from` are the blog's own.
+- **Address:** a post's `permalink:`, when set, is its URL instead of `/blog/YYYY/<slug>/` (a few old posts). Each `redirect_from` entry is an old URL of the same post, so a link to it counts as a link to the post.
+- `layout` is the blog's own.
 - **Old posts:** these are `.html` with frontmatter. Niwa never changes them.
 
 **Drafts** (`_drafts/`):
@@ -46,7 +47,17 @@ Other keys are the blog's and are passed over.
 
 ## What Niwa may write
 
-Niwa doesn't write to the blog repo unless it is given its own write key. With one, it writes exactly one change, only when the owner presses Publish on a draft: that draft's `published` set to `true` (the line changed in place, or added to the front matter when there is none), as one commit on `main` rebased onto the author's latest changes. If the draft changed state or was removed since the page was drawn, Niwa refuses and writes nothing. It never edits a body, never touches `_posts/` or `publish`, and never pushes to the blog's public host. Publishing stays with the blog's own prepare step, its publish approval and its release step.
+Niwa doesn't write to the blog repo unless it is given its own write key. With one, it writes exactly two kinds of change, each only on an explicit press by the owner, each as one commit on `main` rebased onto the author's latest changes.
+
+**Publish**, on a draft: that draft's `published` set to `true` (the line changed in place, or added to the front matter when there is none), as one commit on `main` rebased onto the author's latest changes. If the draft changed state or was removed since the page was drawn, Niwa refuses and writes nothing. It never edits a body, never touches `_posts/` or `publish`, and never pushes to the blog's public host. Publishing stays with the blog's own prepare step, its publish approval and its release step.
+
+**Promote to post**, on a garden note's owner page: a new draft made from a note the garden already publishes. The commit only adds files and never overwrites one; if any path exists, Niwa refuses and writes nothing.
+
+- `_drafts/<slug>.md`, the slug from the blog's slugify of the title. Front matter: `title` (quoted), `description` (the note's summary), `category` left empty (prepare refuses until the owner fills it), `tags` on one line, lowercase, space-separated, only `[a-z0-9-]` (nested tags such as `a/b` are dropped), and `published: false`. No `date`, `slug`, `topic` or `layout`: prepare sets them. No key naming the garden note, since every key that prepare doesn't drop goes public.
+- The body is only what the garden publishes of the note (its Garden section, and Updates if any). A wikilink to a live blog post stays `[[Post title]]`, which prepare resolves. Every other wikilink becomes plain text: the garden is on the tailnet, and the blog refuses tailnet names.
+- Each image the copied part embeds goes to `_attachments/<file>`, embedded as `![[file|alt]]` with alt text, as a draft from the phone would. Prepare moves it to `assets/`, strips EXIF and GPS data, and removes the attachment.
+- The draft is scanned as `niwa check` would scan it, and an error finding refuses the promote.
+- Niwa remembers which note became which draft in its own state, never in the repo. It follows the draft to its post through prepare's commit, which removes `_drafts/<file>` and adds `_posts/…` in one change, and shows "Became a blog post" on the note's owner page.
 
 ## `niwa check`, as the blog calls it
 
