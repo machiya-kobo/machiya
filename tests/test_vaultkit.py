@@ -1305,6 +1305,39 @@ class FrontmatterTest(unittest.TestCase):
         for v in (True, 0, -3, 1.5, 1e16, math.inf, datetime.date(2026, 1, 2), datetime.datetime(2026, 1, 2, 3, 4, 5)):
             self.assertEqual(repr(self.edit("---\na: 1\n---\n", {"k": v})[1]["k"]), repr(v))
 
+    def test_a_list_of_strings(self):
+        links = ["[[Widget]]", "[[Projects/Lamp|the lamp]]"]
+        out, fm = self.edit("---\ntitle: x\n---\nb\n", {"dependsOn": links, "repos": ["kura", "vault-mirror"]})
+        self.assertEqual(out, '---\ntitle: x\ndependsOn:\n  - "[[Widget]]"\n  - "[[Projects/Lamp|the lamp]]"\nrepos:\n  - kura\n'
+                              '  - vault-mirror\n---\nb\n')
+        self.assertEqual(fm, {"title": "x", "dependsOn": links, "repos": ["kura", "vault-mirror"]})
+        self.assertEqual(self.edit(out, {"dependsOn": links})[0], out)                                 # the same again: no change
+        self.assertEqual(self.edit(out, {"dependsOn": [], "repos": None})[0], "---\ntitle: x\n---\nb\n")
+        self.assertEqual(self.edit("---\ntitle: x\n---\nb\n", {"repos": []})[0], "---\ntitle: x\n---\nb\n")
+
+    def test_a_list_replaces_whatever_was_there(self):
+        olds = ("k: [a, b]", "k: [a, b]  # why", "k: [a,\n  b,\n\n  c]", "k:\n  - a\n  # why\n\n  - b", "k:\n- a\n# why\n\n- b", "k:\n  - a\n  # at the end",
+                "k:\n  # first\n  - a", "k: a", "k:", "k: |\n  a\n\n  b", "k:\n  a: 1\n  b: [2]", '"k": [a]', "k: a\nk:\n- b", "? k\n: - a\n  - b")
+        for eol in ("\n", "\r\n"):
+            for old in olds:
+                with self.subTest(old, eol=eol):
+                    text = ("---\ntitle: x\n%s\n\n# about next\nnext: do\n---\nbody\n- k\n" % old).replace("\n", eol)
+                    want = "---\ntitle: x\nk:\n  - new\n  - \"[[A]]\"\n\n# about next\nnext: do\n---\nbody\n- k\n".replace("\n", eol)
+                    self.assertEqual(self.edit(text, {"k": ["new", "[[A]]"]})[0], want)
+                    self.assertEqual(self.edit(text, {"k": []})[0], want.replace(('k:\n  - new\n  - "[[A]]"\n').replace("\n", eol), ""))
+
+    def test_a_lists_items_read_back_or_are_refused(self):
+        items = ["", "2025", "1.5", "yes", "null", "~", "2026-01-02", "2026-02-30", "a b", "a: b", "a #b", "- a", "a\nb: c", "a\r\nb", '"a', "'a", "[a, b]",
+                 "{a", "町家", "\U0001F3EE", "a\u2028b", " a ", "---", "<<", "=", "1:30", "0x1F", "a,b", "_x", "a.b_c-d"]
+        self.assertEqual(self.edit("---\na: 1\n---\nb\n", {"k": items})[1], {"a": 1, "k": items})
+        for item in items:
+            with self.subTest(item):
+                self.assertEqual(self.edit("---\na: 1\n---\nb\n", {"k": [item]})[1], {"a": 1, "k": [item]})
+        for bad in (1, 1.5, True, None, ["a"], {"a": 1}, b"a", "\ud800"):
+            with self.subTest(bad), self.assertRaises(vaultkit.EditError) as caught:
+                vaultkit.edit_front("---\na: 1\n---\nb\n", {"k": ["ok", bad]})
+            self.assertEqual(caught.exception.status, 422)
+
     def test_crlf_and_the_body_stay(self):
         body = "\r\nBody\r\nwith both\nand ---\r\n---\r\nend"
         text = "---\r\ntitle: x\r\naliases:\r\n- a\r\nnext: do\r\n---\r\n" + body
@@ -1334,7 +1367,7 @@ class FrontmatterTest(unittest.TestCase):
             eol = rnd.choice(("\n", "\r\n"))
             text = ("---\n%s\n---\nbody\n---\n" % "\n".join(rnd.choice(parts) for _ in range(rnd.randrange(1, 6)))).replace("\n", eol)
             before = vaultkit.note_front(text)
-            scalars, tags = rnd.choice(({"publish": False}, {"s": "new"}, {"q": None}, {"l": None, "z": "2"}, {})), rnd.choice((None, ["n", "yes"]))
+            scalars, tags = rnd.choice(({"publish": False}, {"s": "new"}, {"q": None}, {"l": None, "z": "2"}, {"l": ["[[a]]", "2"]}, {})), rnd.choice((None, ["n", "yes"]))
             try:
                 out = vaultkit.edit_front(text, scalars, tags)
             except vaultkit.EditError:

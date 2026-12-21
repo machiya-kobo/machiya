@@ -66,6 +66,21 @@ def _tag(tag):
     return tag if _reads_as("- " + tag, [tag]) else _quoted(tag)
 
 
+def _item(text):
+    """A list's entry as it is written after `- `: a plain name bare when it reads back as the same text, else quoted (so
+    a [[link]] always is)."""
+    return text if re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9._-]*", text) and _reads_as("- " + text, [text]) else _quoted(text)
+
+
+def _written(key, value):
+    """The lines that set key to value: none for None, "" and an empty list (the key goes)."""
+    if isinstance(value, (list, tuple)):
+        if not all(isinstance(x, str) for x in value):
+            raise EditError(422, "frontmatter can't be edited: a list holds something that isn't text")
+        return [_key(key) + ":"] + ["  - " + _item(x) for x in value] if value else []
+    return [] if value in (None, "") else ["%s: %s" % (_key(key), yaml_scalar(value))]
+
+
 def _key(key):
     return str(key) if _reads_as("%s: 1" % key, {key: 1}) else _quoted(str(key))
 
@@ -127,6 +142,9 @@ def _set(lines, key, new, after_first=False):
 def edit_front(text, scalars=None, tags=None):
     """Set (or, with None/"", remove) top-level scalar keys and optionally replace the tags block.
 
+    v0.44: a value may also be a list of strings, written one `  - item` a line in place of whatever the key held (a
+    comment inside the old list goes with it); an empty list removes the key. EditError for anything else in a list.
+
     v0.44: the result is read back, and EditError raised unless the keys asked for, and no others, changed. Everything
     else in the block and the whole body stay byte for byte, CRLF included (read and write the file with newline="" to
     keep that). Of a key written twice, one is left."""
@@ -138,11 +156,11 @@ def edit_front(text, scalars=None, tags=None):
     lines = text[start:close].split("\n")[:-1]
     if not m.group(1).strip():
         lines = []
-    wanted = {k: None if v in (None, "") else yaml_scalar(v) for k, v in (scalars or {}).items()}
     try:
+        wanted = {k: _written(k, v) for k, v in (scalars or {}).items()}
         before = _mapping("\n".join(lines) + "\n")
-        for key, value in wanted.items():
-            lines = _set(lines, key, [] if value is None else ["%s: %s%s" % (_key(key), value, eol)])
+        for key, new in wanted.items():
+            lines = _set(lines, key, [x + eol for x in new])
         if tags is not None:
             tags = [str(t) for t in tags]
             lines = _set(lines, "tags", ["tags:" + eol] + ["  - %s%s" % (_tag(t), eol) for t in tags], after_first=True)
@@ -150,10 +168,11 @@ def edit_front(text, scalars=None, tags=None):
         done = FRONT_RE.match(out)
         after = _mapping(done.group(1) + "\n") if done else {}
         expected = dict(before)
-        for key, value in wanted.items():
+        for key, new in wanted.items():
             expected.pop(key, None)
-            if value is not None:
-                expected[key] = load_yaml("k: " + value)["k"]
+            if new:
+                value = scalars[key]
+                expected[key] = list(value) if isinstance(value, (list, tuple)) else load_yaml("k: " + yaml_scalar(value))["k"]
     except yaml.YAMLError:
         raise EditError(422, "frontmatter can't be edited: invalid YAML, aliases or too large") from None
     if tags is not None:
