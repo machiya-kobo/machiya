@@ -1158,6 +1158,15 @@ class HiddenTest(unittest.TestCase):
             # but what only looks like code isn't
             "```\n%%x%%": "```\n", "a ` b %%x%%\n\n` c": "a ` b \n\n` c", "\\`%%x%%`": "\\``", "- a ` b\n- %%x%% ` c": "- a ` b\n- ` c",
             "- a\n\n    b %%x%%": "- a\n\n    b ",
+            # a comment that starts in an indented block and closes after it, over several lines
+            "\t%%\nx\n%%\na": "a", "    %% y\n\nx\n%%\na": "a", "a\n\n    b\n    %% y\n\nx\n%%\nc": "a\n\n    b\nc", "\tb %%\nx\n%% c": "\tb c",
+            "    %%x%%\n    %%\ny\n%%\na": "    %%x%%\na", "    %%\nx\n%%\n%%y%%\na": "a", "    a %% b\n\nc": "    a %% b\n\nc",
+            "  \n    a %%x%%": "  \n    a ", "\n    %%x%%": "\n    %%x%%", "\r\n    %%x%%": "\r\n    %%x%%",
+            # its %% could be code too, and the next one a comment's start: both are hidden
+            "    %% tex\n\na %%x%%b": "    b", "    %% tex\n\na\n\n%%\nx\n%%\nb": "b",
+            # on a fence's opening line: hidden, and what the line still opens stays code
+            "~~~*%% x %%\na\n~~~": "~~~*\na\n~~~", "~~~ %%x%%\n%%a%%\n~~~\n%%y%%": "~~~ \n%%a%%\n~~~\n", "```sh %%x%% %%y%%\n%% a\n```": "```sh \n%% a\n```",
+            "~~~sh %%\nx\n%%\n%%a%%\n~~~": "~~~sh \n%%a%%\n~~~", "~~~a b %%x%%\n%%y%%\n~~~\n": "~~~a b \n~~~\n", "~~~a 5%%\nb\n~~~": "~~~a 5%%\nb\n~~~",
             # code in a comment is part of the comment
             "%% `a %% b`": " b`", "%%\n```\nx\n%%\n\n```\n%%y%%\n```": "\n```\n%%y%%\n```", "<!-- 5%% --> a %%x%%": "<!-- 5%% --> a "}
         for text, want in cases.items():
@@ -1184,7 +1193,8 @@ class HiddenTest(unittest.TestCase):
             self.assertNotIn("Hidden.md", v.backlinks.get("Projects/Widget.md", ()))
 
     def test_time_grows_with_the_text_and_no_faster(self):
-        for unit in ("%%", "%% a\n", "`", "``a` ", "```\n", "~~~a\n", "````\n```\n", "<!--", "\\`", "\n\n    a\n", "- a\n", "> "):
+        for unit in ("%%", "%% a\n", "`", "``a` ", "```\n", "~~~a\n", "````\n```\n", "<!--", "\\`", "\n\n    a\n", "- a\n", "> ",
+                     "\n\n    %%\nx", "\n\n    %%a%%\n", "\n\n    a\n%%", "~~~%%a%%\n", "~~~%%\n", "~~~ %%a%%", "```%%\n%%\n"):
             with self.subTest(unit):
                 self.assertLess(cpu(vaultkit.visible, unit * (200000 // len(unit))), 10)               # about 0.1 in fact
 

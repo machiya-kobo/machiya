@@ -8,6 +8,8 @@
 Code is a fenced block (at any indentation, closed), a code span and an indented block outside a list. A comment is what
 stands between two %%, on one line or over many, and isn't code. As in Obsidian, the first %% after the opening one closes
 it. A %% that opens a line and is never closed hides the rest of the note; one in the middle of a line is just text (100%%).
+A comment that starts in an indented block and closes after it, or starts on a fence's opening line, is a comment: when in
+doubt, hide.
 An <!-- HTML comment --> is neither: it is passed over whole.
 
 One pass, in time proportional to the text. Give it a note's body, without frontmatter.
@@ -18,6 +20,8 @@ import re
 _TOKEN = re.compile(r"%%|<!--|^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?P<fence>`{3,}|~{3,})(?P<info>.*)$|`+", re.M)
 _CLOSE = re.compile(r"^[ \t>]*(`{3,}|~{3,})[ \t\r]*$", re.M)
 _TICKS = re.compile(r"`+")
+_MARK = re.compile("%%")
+_INFO = re.compile(r"[ ]*(?:\{.*\}|\.?[\w#.+-]*[ ]*(?:hl_lines=(?:\"[^\"]*\"|'[^']*')[ ]*)?)\r?\Z")   # as Python-Markdown's
 # where a code span can't go on: a blank line, or the start of a list item, a heading, a table row or a fence
 _BREAK = re.compile(r"\n(?=[ \t>]*(?:\r?(?:\n|\Z)|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|\||```|~~~))")
 _SLASHES = re.compile(r"\\+\Z")
@@ -33,7 +37,7 @@ def _indented(text):
     for line in text.split("\n"):
         end = at + len(line)
         if not line.strip():
-            blank = True
+            blank = at > 0 or not line.strip("\r")          # Python-Markdown takes spaces on the first line for text
         else:
             deep = line.startswith(("    ", "\t"))
             if deep and not in_list and (blank or inside):
@@ -68,14 +72,47 @@ def regions(text):
         ticks.setdefault(len(m.group()), []).append(m.start())
     breaks = [m.start() for m in _BREAK.finditer(text)]
     starts = [c[0] for c in closers]
+    marks = [m.start() for m in _MARK.finditer(text)] if indented else []
     html = True                                             # could an HTML comment still be closed?
 
-    def fenced(m):
+    def leaves(start, end):
+        """The comment that starts in the indented block (start, end) and closes after it, or None. The %% in the block
+        could also be code (a LaTeX comment) and the one that closes it here be the start of a comment: when that one
+        has a partner on its line, or an odd number of %% is left for the rest, both are hidden."""
+        at = text.find("%%", start, end)
+        while at >= 0:
+            close = text.find("%%", at + 2) + 2
+            if close < 2:
+                return None                                 # never closed: code
+            if close > end:
+                more = text.find("%%", close)
+                if more >= 0 and ("\n" not in text[close:more] or (len(marks) - bisect.bisect_left(marks, close)) % 2):
+                    close = more + 2
+                return at, close
+            at = text.find("%%", close, end)
+        return None
+
+    def on_fence(m):
+        """The closed comments that start on a fence's opening line, and what the line says after the fence without
+        them. Python-Markdown takes no line with a comment on it for a fence."""
+        cuts, line, at = [], "", m.start("info")
+        while True:
+            stop = text.find("\n", at)
+            stop = len(text) if stop < 0 else stop
+            start = text.find("%%", at, stop)
+            close = text.find("%%", start + 2) + 2 if start >= 0 else 0
+            if close < 2:
+                return cuts, line + text[at:stop]
+            cuts.append((start, close))
+            line += text[at:start]
+            at = close
+
+    def fenced(m, info, after):
         """The end of the fenced block that opens at m, or None."""
         fence = m.group("fence")
-        if fence[0] == "`" and "`" in m.group("info"):
+        if fence[0] == "`" and "`" in info:
             return None
-        i = bisect.bisect_left(starts, m.end())
+        i = bisect.bisect_left(starts, after)
         if i == len(closers) or longest[i][fence[0]] < len(fence):
             return None
         while closers[i][2][0] != fence[0] or len(closers[i][2]) < len(fence):
@@ -97,8 +134,13 @@ def regions(text):
         if m and m.start() < pos:
             m = _TOKEN.search(text, pos)
         if block < len(indented) and (not m or m.start() >= indented[block][0]):
-            code.append(indented[block])
-            pos = indented[block][1]
+            start, pos = indented[block]
+            cut = leaves(start, pos)
+            if cut:                                         # a comment that starts in the block and ends after it
+                hidden.append(cut)
+                pos = cut[1]
+            if text[start:cut[0] if cut else pos].strip():
+                code.append((start, cut[0] if cut else pos))
             continue
         if not m:
             return code, hidden
@@ -120,7 +162,18 @@ def regions(text):
             pos = end + 3 if html else at + 4
             continue
         if m.group("fence"):
-            end = fenced(m)
+            cuts, line = on_fence(m)
+            if cuts and _INFO.match(line):                  # a fence once the comments on its line are out
+                end = fenced(m, line, cuts[-1][1])
+                if end is not None:
+                    for start, stop in cuts:
+                        code.append((at, start))
+                        hidden.append((start, stop))
+                        at = stop
+                    code.append((at, end))
+                    pos = end
+                    continue
+            end = None if cuts else fenced(m, m.group("info"), m.end())
             if end is not None:
                 code.append((at, end))
                 pos = end
