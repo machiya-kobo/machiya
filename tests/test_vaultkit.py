@@ -1079,6 +1079,107 @@ class FrontmatterTest(unittest.TestCase):
         with self.assertRaises(vaultkit.EditError):
             vaultkit.edit_front("no frontmatter", {"x": 1})
 
+    def edit(self, text, scalars=None, tags=None):
+        """edit_front, and what the note's frontmatter then says."""
+        out = vaultkit.edit_front(text, scalars, tags)
+        return out, vaultkit.note_front(out)
+
+    def test_a_list_or_text_under_the_first_key_stays_whole(self):
+        out, fm = self.edit("---\naliases:\n- Foo\n- Bar\ntitle: x\n---\nb\n", tags=["status/wip"])
+        self.assertEqual(out, "---\naliases:\n- Foo\n- Bar\ntags:\n  - status/wip\ntitle: x\n---\nb\n")
+        self.assertEqual(fm, {"aliases": ["Foo", "Bar"], "tags": ["status/wip"], "title": "x"})
+        out, fm = self.edit("---\nsummary: |\n  one\n\n  two\ntitle: x\n---\nb\n", {"summary": "new"})
+        self.assertEqual(out, "---\nsummary: new\ntitle: x\n---\nb\n")
+        out, fm = self.edit("---\ntitle: x\nsummary: |\n  one\n\n  two\n---\nb\n", {"publish": True})
+        self.assertEqual(out, "---\ntitle: x\nsummary: |\n  one\n\n  two\npublish: true\n---\nb\n")
+
+    def test_empty_frontmatter(self):
+        self.assertEqual(self.edit("---\n\n---\nbody\n", {"publish": False})[0], "---\npublish: false\n---\nbody\n")
+        self.assertEqual(self.edit("---\n# only this\n---\n\n---\n", tags=["a"])[0], "---\n# only this\ntags:\n  - a\n---\n\n---\n")
+        out, _ = self.edit("---\npublish: true\n---\nbody\n", {"publish": None})
+        self.assertEqual(out, "---\n\n---\nbody\n")
+        self.assertEqual(self.edit(out, {"publish": True})[0], "---\npublish: true\n---\nbody\n")
+
+    def test_the_same_key_however_it_is_written(self):
+        for key in ('"publish": true', "'publish': true", "publish : true", "publish:   true  # yes", "publish: true\npublish: false",
+                    'publish: false\n"publish": true', "? publish\n: true"):
+            with self.subTest(key):
+                text = "---\n%s\ntitle: x\n---\nb\n" % key
+                self.assertEqual(self.edit(text, {"publish": False})[0], "---\npublish: false\ntitle: x\n---\nb\n")
+                self.assertEqual(self.edit(text, {"publish": None})[0], "---\ntitle: x\n---\nb\n")
+        self.assertEqual(self.edit("---\npublished: 1\nx-publish: 2\n---\n", {"publish": True})[1],
+                         {"published": 1, "x-publish": 2, "publish": True})
+
+    def test_values_and_tags_read_back_as_written(self):
+        import datetime
+        import math
+        values = ["a\npublish: true", "2025", "yes", "null", "~", "a #b", "a: b", "- a", "[a]", "{a", "'a", '"a', "*a", "&a", "!a", "%a",
+                  "@a", "`a", "|", ">", "a ", " a", "#a", "町家", "\U0001F3EE", "a\u2028b", "a\x85b", "a\x9bb", "a\tb", "\x07", "\ufeffa",
+                  "a\\nb", "---", "...", "0x1F", "1_000", "1:30", "2026-02-30", "2026-13-45", "٢٠٢٦-٠١-٠١", "0x_", "=", "<<", "a\r\nb"]
+        for v in values:
+            with self.subTest(v):
+                self.assertEqual(self.edit("---\ntitle: x\n---\nb\n", {"k": v})[1], {"title": "x", "k": v})
+                self.assertEqual(self.edit("---\ntitle: x\n---\nb\n", tags=[v, "b/c"])[1], {"title": "x", "tags": [v, "b/c"]})
+                self.assertEqual(self.edit("---\ntitle: x\n---\nb\n", {v: "k"})[1], {"title": "x", v: "k"})
+        self.assertEqual(self.edit("---\na: 1\n---\n", tags=["type/note", "町家", "c++", "a.b_c-d"])[0],
+                         "---\na: 1\ntags:\n  - type/note\n  - 町家\n  - c++\n  - a.b_c-d\n---\n")            # bare as before
+        self.assertEqual(vaultkit.yaml_scalar("2026-02-28"), "2026-02-28")
+        self.assertEqual(vaultkit.yaml_scalar("2026-02-30"), '"2026-02-30"')
+        for v in (True, 0, -3, 1.5, 1e16, math.inf, datetime.date(2026, 1, 2), datetime.datetime(2026, 1, 2, 3, 4, 5)):
+            self.assertEqual(repr(self.edit("---\na: 1\n---\n", {"k": v})[1]["k"]), repr(v))
+
+    def test_crlf_and_the_body_stay(self):
+        body = "\r\nBody\r\nwith both\nand ---\r\n---\r\nend"
+        text = "---\r\ntitle: x\r\naliases:\r\n- a\r\nnext: do\r\n---\r\n" + body
+        out, _ = self.edit(text, {"next": None, "growth": "budding"}, ["t"])
+        self.assertEqual(out, "---\r\ntitle: x\r\ntags:\r\n  - t\r\naliases:\r\n- a\r\ngrowth: budding\r\n---\r\n" + body)
+        self.assertEqual(self.edit("---\r\n\r\n---\r\n" + body, {"a": 1})[0], "---\r\na: 1\r\n---\r\n" + body)
+        self.assertEqual(self.edit("---\r\na: 1\r\n---\r\n" + body, {"a": None})[0], "---\r\n\r\n---\r\n" + body)
+
+    def test_what_cannot_be_edited_safely_is_refused(self):
+        for text in ("---\n{title: x}\n---\n", "---\n- a\n---\n", "---\nwords\n---\n", "---\na: [\n---\n", "---\na: 1\n...\n---\n",
+                     "---\nd: 2026-02-30\n---\n"):
+            with self.subTest(text), self.assertRaises(vaultkit.EditError):
+                vaultkit.edit_front(text, {"publish": True}, ["a"])
+        for value in ("\ud800", "x" * 70000, 1 << 2000):
+            with self.assertRaises(vaultkit.EditError):
+                vaultkit.edit_front("---\na: 1\n---\n", {"publish": value})
+
+    def test_any_edit_changes_its_own_key_only_or_is_refused(self):
+        import random
+        rnd = random.Random(5)
+        parts = ["a: 1", "publish: true", '"publish": no', "tags: [x, y]", "tags:\n- x\n- y", "tags:\n  - x\n\n  - y", "tags: x, y",
+                 "s: |\n  one\n\n  # two", "s: >-\n  one\n   two\n", "q: \"one\n# two\"", "q: 'one\n\n  two'", "p: one\n  two", "# note",
+                 "", "  # indented note", "m:\n  publish: 1\n  tags: [z]", "f: {publish: 1,\n  b: 2}", "e:", "l:\n- a: 1\n  b: 2\n# in\n- c",
+                 "? k\n: v", "&x n: &y 1", "町: 家", "d: 2026-01-02"]
+        edited = 0
+        for _ in range(1500):
+            eol = rnd.choice(("\n", "\r\n"))
+            text = ("---\n%s\n---\nbody\n---\n" % "\n".join(rnd.choice(parts) for _ in range(rnd.randrange(1, 6)))).replace("\n", eol)
+            before = vaultkit.note_front(text)
+            scalars, tags = rnd.choice(({"publish": False}, {"s": "new"}, {"q": None}, {"l": None, "z": "2"}, {})), rnd.choice((None, ["n", "yes"]))
+            try:
+                out = vaultkit.edit_front(text, scalars, tags)
+            except vaultkit.EditError:
+                self.assertIsNone(before, repr(text))                               # only what can't be read, or is empty
+                continue
+            edited += 1
+            after = vaultkit.note_front(out) or {}
+            want = {k: v for k, v in (before or {}).items() if k not in scalars and (tags is None or k != "tags")}
+            got = {k: v for k, v in after.items() if k not in scalars and (tags is None or k != "tags")}
+            strip = lambda d: {k: v.rstrip("\n") if isinstance(v, str) else v for k, v in d.items()}        # noqa: E731
+            self.assertEqual(strip(got), strip(want), repr(text))
+            self.assertEqual({k: v for k, v in after.items() if k in scalars}, {k: v for k, v in scalars.items() if v is not None})
+            if tags is not None:
+                self.assertEqual(after["tags"], tags)
+            self.assertTrue(out.endswith(eol + "---" + eol + "body" + eol + "---" + eol))
+        self.assertGreater(edited, 1200)
+
+    def test_merge_keeps_odd_tags(self):
+        base = '---\ntitle: x\ntags:\n  - "a\\npublish: true"\n  - status/ready\n---\nb\n'
+        m = vaultkit.merge_note(base, base.replace("status/ready", "status/wip"), base.replace("title: x", "title: y"))
+        self.assertEqual(vaultkit.note_front(m), {"title": "y", "tags": ["a\npublish: true", "status/wip"]})
+
     def test_merge_note(self):
         base = "---\ntitle: A\ngrowth: seedling\n---\nbody\n"
         ours = "---\ntitle: A\ngrowth: budding\n---\nbody\n"
