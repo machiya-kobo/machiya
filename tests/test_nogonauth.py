@@ -47,9 +47,12 @@ class FakeHelper:
             return 204, b""
         return self.answers.get((path, cred), self.default)
 
-    def ok(self, cred, username="owner", uid=1):
-        self.answers[("/v1/check", cred)] = (200, json.dumps({"username": username, "user_id": uid,
-                                                               "via": "session"}).encode())
+    def ok(self, cred, username="owner", uid=1, kind="", **more):
+        """A good answer. kind: what the helper says the credential is (by default a browser's id, or Nogon's token);
+        None: an older helper, which doesn't say."""
+        said = {} if kind is None else {"kind": kind or ("browser" if cred.startswith("mhs_") else "hister-token")}
+        self.answers[("/v1/check", cred)] = (200, json.dumps(dict({"username": username, "user_id": uid,
+                                                                   "via": "session"}, **said, **more)).encode())
 
 
 class Headers(dict):
@@ -808,6 +811,85 @@ class RoomSessionTest(unittest.TestCase):
         status, _, body = a.forward_prefs(res, "GET", hdr)
         self.assertEqual((status, json.loads(body)["prefs"]), (200, {"theme": "day"}))
         self.assertEqual((h.calls[-1][2]["X-Machiya-Session"], h.calls[-1][2]["X-Machiya-Room"]), (RSID, NIWA))
+
+
+LOGIN = ("Tailscale-User-Login", "me@passkey")
+
+
+class CredentialKindTest(unittest.TestCase):
+    """v0.44: what a credential is, as the helper says it, decides Principal.via; where it was sent doesn't."""
+    # who holds it -> (the id, the kind the helper answers)
+    WHO = {"browser": (SID, "browser"), "app": (SID2, "app"), "room": (RSID, "room"), "token": (RTOK, "token"),
+           "nogon token": ("htok", "hister-token")}
+
+    def sent(self, how, value):
+        return {"header": Headers(("Authorization", "Bearer " + value), LOGIN),
+                "access header": Headers(("X-Access-Token", value), LOGIN),
+                "legacy cookie": Headers(("Cookie", "machiya_sso=" + value), LOGIN),
+                "room cookie": Headers(("Cookie", "__Host-machiya_sso_niwa=" + value), LOGIN)}[how]
+
+    def ask(self, who, how, helper):
+        a, h, _ = make()
+        value, kind = self.WHO[who]
+        h.ok(value, kind=kind if helper == "up" else None, room=NIWA)
+        h.down = helper == "down"
+        r = quiet(a.resolve, self.sent(how, value), is_page=False)
+        return r, a
+
+    def test_who_and_how_with_the_helper_up_and_old(self):
+        up = {("browser", "header"): "app", ("browser", "legacy cookie"): "nogon", ("app", "header"): "app",
+              ("app", "legacy cookie"): "app", ("room", "header"): "app", ("room", "room cookie"): "nogon",
+              ("token", "header"): "token", ("nogon token", "header"): "token",
+              ("nogon token", "access header"): "token"}
+        old = dict(up)
+        old["browser", "legacy cookie"] = "app"         # an id it doesn't name is never a browser's
+        for helper, want in (("up", up), ("old", old)):
+            for (who, how), via in want.items():
+                r, _ = self.ask(who, how, helper)
+                self.assertEqual((r.status, r.principal.via, r.principal.at_browser, r.actor, r.from_cookie),
+                                 (200, via, via == "nogon", via + ":owner", "cookie" in how), (helper, who, how))
+
+    def test_only_a_room_session_fits_the_rooms_cookie(self):
+        for helper in ("up", "old", "down"):
+            for who in ("browser", "app", "token", "nogon token"):
+                r, a = self.ask(who, "room cookie", helper)
+                self.assertEqual((r.status, r.principal, a.fallback_total), (401, None, 0), (helper, who))
+            for who in ("room", "token", "nogon token"):
+                r, a = self.ask(who, "legacy cookie", helper)
+                self.assertEqual((r.status, r.principal, a.fallback_total), (401, None, 0), (helper, who))
+
+    def test_the_cache_keeps_the_kind_not_the_place(self):
+        """One id asked about once, then sent both ways: the kept answer never makes an app a browser."""
+        a, h, _ = make()
+        h.ok(SID2, kind="app")
+        for how in ("header", "legacy cookie", "header", "legacy cookie"):
+            self.assertEqual(a.resolve(self.sent(how, SID2)).principal.via, "app", how)
+        self.assertEqual(len(h.calls), 1)
+
+    def test_an_unknown_kind_is_not_a_browser(self):
+        for kind in ("", "robot", "Browser", 7, ["browser"], {"browser": 1}, True):
+            a, h, _ = make()
+            h.answers[("/v1/check", SID)] = (200, json.dumps({"username": "owner", "kind": kind}).encode())
+            self.assertFalse(a.resolve(self.sent("legacy cookie", SID)).principal.at_browser, kind)
+        for kind in ("app", "token", "robot"):                          # the room's own cookie, said to be another's
+            a, h, _ = make()
+            h.answers[("/v1/check", RSID)] = (200, json.dumps({"username": "owner", "kind": kind, "room": NIWA}).encode())
+            self.assertFalse(a.resolve(self.sent("room cookie", RSID)).principal.at_browser, kind)
+
+    def test_a_settings_write_keeps_the_label_and_the_kind(self):
+        a, h, _ = make()
+        h.ok(SID)
+        hdr = Headers(("Cookie", "machiya_sso=" + SID), ("Origin", NIWA), ("Content-Type", "application/json"))
+        h.answers[("/v1/prefs", SID)] = (200, b'{"rev": 2, "prefs": {"theme": "day"}}')
+        a.fetch = lambda method, path, headers, timeout, body=None: h(method, path, headers, timeout)
+        status, _, _ = a.forward_prefs(a.resolve(hdr), "PUT", hdr, b'{"prefs": {"theme": "day"}}', [NIWA])
+        self.assertEqual(status, 200)
+        r = a.resolve(hdr)
+        self.assertEqual((r.prefs, r.principal.via), ({"theme": "day"}, "nogon"))
+        a._store(a._key("rtoken", RTOK), ("ok", "owner", 1, {}, "pm", "token"), 30)
+        a._new_prefs("rtoken", RTOK, {"theme": "day"})
+        r = a.resolve(self.sent("header", RTOK))
+        self.assertEqual((r.prefs, r.principal.label, r.principal.via), ({"theme": "day"}, "pm", "token"))
 
 
 class TokenGateTest(unittest.TestCase):

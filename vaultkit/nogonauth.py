@@ -257,11 +257,13 @@ class Result:
         name, when the helper's answer has it, and principal.at_browser says whether a person signed in at a browser.
     prefs: the account's shared preferences ({"theme", "palette", "text_size", "apps_hidden"}, as the helper's check
         said, up to 30 s old), for a first render without cookies (shell.prefs(cookies, account=result.prefs)); {}
-        when there is no account (the fallback, Tailscale only) or the helper didn't say."""
+        when there is no account (the fallback, Tailscale only) or the helper didn't say.
+    from_cookie: v0.44: the credential came in a cookie, whatever its kind. A room's same-origin check on writes asks
+        this, not via: a browser sends its cookies with other sites' requests too."""
 
     def __init__(self, principal=None, status=200, reason=OK, cookies=(), location=None, signin="", banner=False,
-                 actor="", error="", prefs=None):
-        self.principal, self.status, self.reason = principal, status, reason
+                 actor="", error="", prefs=None, from_cookie=False):
+        self.principal, self.status, self.reason, self.from_cookie = principal, status, reason, from_cookie
         self.cookies, self.location, self.signin = list(cookies), location, signin
         self.banner, self.actor, self.error = banner, actor, error
         self.prefs = dict(prefs or {})
@@ -521,7 +523,8 @@ class NogonAuth:
     # -- asking the helper
 
     def check(self, kind, value):
-        """-> ("ok", username, user_id, shared prefs, a token's label) | ("out",) | ("off",) | ("down",), cached."""
+        """-> ("ok", username, user_id, shared prefs, a token's label, the credential's kind as the helper says it, ""
+        when it doesn't) | ("out",) | ("off",) | ("down",), cached."""
         key = self._key(kind, value)
         hit = self._cached(key)
         if hit is not None:
@@ -541,7 +544,8 @@ class NogonAuth:
         if status == 200 and isinstance(data, dict) and isinstance(data.get("username"), str) and data["username"] \
                 and not wrong_room:
             outcome, ttl = ("ok", data["username"], data.get("user_id"), vprefs.shared_only(data.get("prefs")),
-                            data.get("label", "") if kind in ("token", "rtoken") else ""), TTL_OK
+                            data.get("label", "") if kind in ("token", "rtoken") else "",
+                            data["kind"] if isinstance(data.get("kind"), str) else ""), TTL_OK
         elif status in (400, 401, 403) or (status == 200 and wrong_room):
             reason = data.get("reason") if isinstance(data, dict) else None
             outcome, ttl = ("out", "wrong-room" if wrong_room else reason if reason in REFUSED_TEXT else ""), TTL_OUT
@@ -601,19 +605,31 @@ class NogonAuth:
         outcome = self.check(kind, value)
         if outcome[0] == "ok":
             username = outcome[1]
-            via = "token" if kind in ("token", "rtoken") else ("nogon" if from_cookie else "app")   # 0.41: was "hister"
+            via = self._via(kind, from_cookie, outcome[5])
             cookies = [self.host_cookie(self.try_cookie, "", 0)] if guard_set else []
             if username not in self.users:
                 return Result(None, 403, NOT_ALLOWED, cookies, actor="%s:%s" % (via, username))
-            p = Principal(username, "person", owner=True, via=via, uid=self.uid_for(username),
-                          label=outcome[4] if len(outcome) > 4 else "")
-            return Result(p, 200, OK, cookies, actor="%s:%s" % (via, username),
-                          prefs=outcome[3] if len(outcome) > 3 else None)
+            p = Principal(username, "person", owner=True, via=via, uid=self.uid_for(username), label=outcome[4])
+            return Result(p, 200, OK, cookies, actor="%s:%s" % (via, username), prefs=outcome[3],
+                          from_cookie=from_cookie)
         if outcome[0] == "out":
             res = self._signed_out(is_page, path, guard_set, from_cookie, headers)
             res.error = outcome[1] if len(outcome) > 1 else ""
             return res
         return self._unavailable(headers, UNAVAILABLE)
+
+    @staticmethod
+    def _via(kind, from_cookie, said):
+        """Principal.via for a good credential: "nogon" (a browser), "app" or "token". v0.44: what the helper says the
+        credential is (`said`, its answer's kind) decides, not the place it was sent in. The room's own cookie holds a
+        room session, which only a browser's sign-in makes. An id in the legacy shared cookie is a browser's only when
+        the helper says so: one it doesn't name (an older helper) counts as an app's. Nothing sent in a header is ever
+        a browser."""
+        if kind in ("token", "rtoken") or said in ("token", "hister-token"):
+            return "token"
+        if from_cookie and (said == "browser" or kind == "room" and said in ("", "room")):
+            return "nogon"
+        return "app"
 
     def marked(self, headers):
         """This browser signed out here on purpose: no automatic sign-in from this room until the next sign-in."""
@@ -681,7 +697,7 @@ class NogonAuth:
                 max_age = ROOM_MAX_AGE
             session = data["session"]
             self._store(self._key("room", session), ("ok", data["username"], data.get("user_id"),
-                                                     vprefs.shared_only(data.get("prefs"))), TTL_OK)
+                                                     vprefs.shared_only(data.get("prefs")), "", "room"), TTL_OK)
             self._set_health(True)
             cookies = [self.host_cookie(self.room_cookie, session, max_age)] + done \
                 + [self.host_cookie(self.out_cookie, "", 0)]
@@ -824,7 +840,7 @@ class NogonAuth:
         with self.lock:
             hit = self.cache.get(key)
             if hit and hit[1][0] == "ok":
-                self.cache[key] = (hit[0], hit[1][:3] + (vprefs.shared_only(prefs),))
+                self.cache[key] = (hit[0], hit[1][:3] + (vprefs.shared_only(prefs),) + hit[1][4:])
 
     # -- default answers (a room may use its own pages instead)
 
