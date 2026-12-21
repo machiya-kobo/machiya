@@ -2,6 +2,8 @@
 
     code, hidden = regions(text)      [(start, end)] of each, in order
     visible(text)                     the text without its %% comments %%
+    outside_code(regex, text)         the matches that aren't in code, as regex.finditer
+    sub_outside_code(regex, f, text)  regex.sub(f, text), with code left as it is
 
 Code is a fenced block (at any indentation, closed), a code span and an indented block outside a list. A comment is what
 stands between two %%, on one line or over many, and isn't code. As in Obsidian, the first %% after the opening one closes
@@ -151,4 +153,35 @@ def visible(text):
             end += 1                                        # a %%x%% b: one space, not two
         out.append(text[at:start])
         at = end
+    return "".join(out) + text[at:]
+
+
+def outside_code(regex, text, whole=True):
+    """The matches of `regex` that aren't in code. One that holds a code span whole counts ([[Note|`name`]]); one that
+    starts before a span and ends inside it doesn't (whole=False: it does, only where it starts matters)."""
+    m = regex.search(text)
+    code = regions(text)[0] if m else []
+    i = 0
+    while m:
+        while i < len(code) and code[i][1] <= m.start():
+            i += 1
+        if i < len(code) and code[i][0] <= m.start():
+            m = regex.search(text, code[i][1])
+            continue
+        if whole:
+            j = i
+            while j < len(code) and code[j][1] <= m.end():
+                j += 1
+            if j < len(code) and code[j][0] < m.end():
+                m = regex.search(text, m.start() + 1)
+                continue
+        yield m
+        m = regex.search(text, max(m.end(), m.start() + 1))
+
+
+def sub_outside_code(regex, f, text, whole=True):
+    out, at = [], 0
+    for m in outside_code(regex, text, whole):
+        out += (text[at:m.start()], f(m))
+        at = m.end()
     return "".join(out) + text[at:]

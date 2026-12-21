@@ -1189,6 +1189,45 @@ class HiddenTest(unittest.TestCase):
                 self.assertLess(cpu(vaultkit.visible, unit * (200000 // len(unit))), 10)               # about 0.1 in fact
 
 
+class LinksInCodeTest(unittest.TestCase):
+    """v0.44: what is written in code shows as it is written, and a link there is no link."""
+
+    def test_sub_outside_code(self):
+        from vaultkit.notes import LINK_RE
+        for text, want in {
+                "[[a]] `[[b]]` [[c]]": "<a> `[[b]]` <c>", "```\n[[a]]\n```\n[[b]]": "```\n[[a]]\n```\n<b>", "a\n\n    [[b]]\n\n[[c]]": "a\n\n    [[b]]\n\n<c>",
+                "[[a|`x`]] [[b|c `d` e]]": "<a> <b>", "[[a|`x]] y` [[b]]": "[[a|`x]] y` <b>", "`[[a` ]] [[b]]": "`[[a` ]] <b>",
+                "``[[a]] ` `` [[b]]": "``[[a]] ` `` <b>", "- x\n    [[a]]": "- x\n    <a>", "`unclosed [[a]]": "`unclosed <a>", "": "", "none": "none"}.items():
+            with self.subTest(text):
+                self.assertEqual(vaultkit.sub_outside_code(LINK_RE, lambda m: "<%s>" % m.group(1), text), want)
+
+    def test_pages_and_backlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            with open(os.path.join(tmp, "personal", "Code.md"), "w") as f:
+                f.write("Write `[[Widget]]` to link, as in [[router|the `router`]].\n\n```sh\nif [[ -f x ]]; then echo [[Widget]]; fi\n"
+                        "> [!note] kept\n![[pic.png]] ![p](gone.png)\n```\n\n```mermaid\ngraph TD\n  A[[Widget]] --> B\n```\n\n"
+                        "> [!tip] Use `x\n> y` here\n\n![[pic.png]]\n")
+            v = vaultkit.Vault(tmp, "personal")
+            v.index()
+            n = v.notes["Code.md"]
+            html = v.render(n, "", mode="all")
+            for kept in ("<code>[[Widget]]</code>", "if [[ -f x ]]; then echo [[Widget]]; fi", "&gt; [!note] kept", "![[pic.png]] ![p](gone.png)",
+                         "A[[Widget]] --&gt; B", '<a class="wikilink" href="/n/Systems/router">the <code>router</code></a>', "<strong>Tip:</strong>",
+                         '<img src="/a/Attachments/pic.png"'):
+                self.assertIn(kept, html)
+            self.assertNotIn("&lt;a class", html)
+            self.assertEqual(n.links, {"Systems/router.md"})
+            self.assertNotIn("Code.md", v.backlinks.get("Projects/Widget.md", ()))
+            self.assertEqual(n.description, "Write [[Widget]] to link, as in the router.")
+
+    def test_time_grows_with_the_text_and_no_faster(self):
+        from vaultkit.notes import LINK_RE
+        for unit in ("`[[a]]` ", "[[a|`b]] ", "[[a]]", "[[a|`b`]]", "[[`a` ", "```\n[[a]]\n```\n", "\n\n    [[a]]\n"):
+            with self.subTest(unit):
+                self.assertLess(cpu(vaultkit.sub_outside_code, LINK_RE, lambda m: "x", unit * (200000 // len(unit))), 10)
+
+
 class MigrationNamesTest(unittest.TestCase):
     """Legacy and current field names are both read (docs/frontmatter.md); the current ones win."""
 

@@ -9,7 +9,7 @@ import time
 
 from .front import FRONT_RE, PHONE_CONFLICT, _str, broken_front, note_front, tags_of
 from .limits import MAX_NOTE
-from .regions import visible
+from .regions import sub_outside_code, visible
 
 STAGES = [("evergreen", "Evergreen", "green"), ("budding", "Budding", "teal"), ("seedling", "Seedling", "yellow")]
 STAGE_MARK = {"evergreen": "[E]", "budding": "[B]", "seedling": "[S]"}
@@ -239,7 +239,7 @@ def first_paragraph(text, limit=160):
             lines.append(l.strip())
         if lines:
             t = " ".join(lines)
-            t = LINK_RE.sub(lambda m: (m.group(3) or m.group(1)).split("/")[-1], t)
+            t = sub_outside_code(LINK_RE, lambda m: (m.group(3) or m.group(1)).split("/")[-1], t)
             t = re.sub(r"[*_`]", "", t).strip().rstrip(",;: ")
             if len(t) < 24 and (lines[0].startswith("**") or ":" in t or not t.endswith(".")) and len(lines) == 1:
                 continue  # a bold label or a field line, not prose

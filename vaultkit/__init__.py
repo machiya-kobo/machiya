@@ -9,7 +9,7 @@ from .git import Git, Mirror, auth_env, borrow, read_secret                     
 from .notes import (BOARD_STATUSES, CONFIDENCE, LINK_RE, NOTE_STATUSES, STAGE_MARK, STAGES, TYPES,  # noqa: F401
                     Note, created_of, e, first_paragraph, note_status, read_file, read_notes, relative, safe_path,
                     stage_of, type_of)
-from .regions import visible                                                          # noqa: F401
+from .regions import outside_code, sub_outside_code, visible                          # noqa: F401
 from .vault import CALLOUT_RE, EMBED_RE, HIDDEN, IMAGE_EXT, MDIMG_RE, Vault            # noqa: F401
 from .frontmatter import EditError, edit_front, merge_note, version_of, yaml_scalar   # noqa: F401
 from .gitsync import GitSync                                                          # noqa: F401

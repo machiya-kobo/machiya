@@ -23,7 +23,7 @@ import markdown
 from .git import Git
 from .limits import MAX_RENDER, TOO_LARGE, TooLarge, convert
 from .notes import BAD_NAME, FRONT_RE, LINK_RE, Note, e, good_name, read_notes, safe_path, shown
-from .regions import visible
+from .regions import outside_code, sub_outside_code, visible
 from .sanitize import clean
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
@@ -64,11 +64,12 @@ def resolve_in(by_name, target):
 
 
 def _links(text):
-    """The matches of a note's wikilinks: in its frontmatter and its body, but not in an Obsidian comment (v0.44)."""
+    """The matches of a note's wikilinks: in its frontmatter and its body, but not in code or an Obsidian comment
+    (v0.44)."""
     m = FRONT_RE.match(text)
     body = m.end() if m else 0
     yield from LINK_RE.finditer(text[:body])
-    yield from LINK_RE.finditer(visible(text[body:]))
+    yield from outside_code(LINK_RE, visible(text[body:]))
 
 
 class Vault:
@@ -263,10 +264,11 @@ class Vault:
             kind, title = m.group(1).lower(), m.group(2)
             return "> **%s:** %s" % (e(kind.title()), title) if title else "> **%s:**" % e(kind.title())
 
-        body = EMBED_RE.sub(embed, body)
-        body = MDIMG_RE.sub(mdimg, body)
-        body = LINK_RE.sub(link, body)
-        body = CALLOUT_RE.sub(callout, body)
+        # v0.44: code stays as it is written, [[ ]] and all (each step looks for the code again: the one before moved it)
+        body = sub_outside_code(EMBED_RE, embed, body)
+        body = sub_outside_code(MDIMG_RE, mdimg, body)
+        body = sub_outside_code(LINK_RE, link, body)
+        body = sub_outside_code(CALLOUT_RE, callout, body, whole=False)
         out = convert(body, extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
                       extension_configs={"tables": {"use_align_attribute": True}}, output_format="html")
         out = TASK_RE.sub(lambda m: '<li class="task">%s<input type="checkbox"%s disabled> '
