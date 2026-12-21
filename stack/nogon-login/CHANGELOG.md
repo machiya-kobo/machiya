@@ -3,6 +3,7 @@
 ## 0.13.0
 
 - **Through a room, only a browser changes settings:** a `PUT /v1/prefs` with a room token, a Nogon token or an app's id is a 403 (`{"error", "reason": "read-only"}`) and changes nothing. Reading works as before. `/machiya/api/prefs`, where Shiori's apps, extensions and scripts keep their settings in step, is unchanged.
+- **The sessions page is for a browser's sign-in only:** its list and everything on it (sign out, idle sessions, new token, revoke, connectors) need a browser's session. An app's id counts as signed out there and goes to the sign-in page. An app still ends its own session with `POST /machiya/signout`.
 - **`/v1/check` names a room token:** the answer for one has its `label`, the name it was given, so a room's log can say which token it was. Nothing else in the answer changes. (`kind` has been there since 0.3.0; rooms decide by it from vaultkit 0.44.)
 - Every "prefs write" log line says the credential's kind (`kind=room`, `browser`, `app`, `token` or `hister-token`), never the credential, and a write refused through a room logs a line of its own.
 - Deploy it in any order with the rooms. A room before vaultkit 0.44 shows the new 403 as a 401.

@@ -1071,6 +1071,14 @@ class Login:
             sid = sso_value(headers, self.s.sso)
         return sid
 
+    def browser(self, headers):
+        """The browser signed in here, by its own cookie: (outcome, row) as check_sid. Only an id of kind browser counts
+        (0.13.0): an app's id in that cookie is signed out. For the sessions page and the sign-in's shortcut."""
+        row = self.store.get(self.own_sid(headers))
+        if row is None or row["kind"] != "browser":
+            return "out", None
+        return self.check_row(row)
+
     def signed_out(self):
         """A deliberate sign-out: the marker that stops the automatic sign-in (?provider=) until the next sign-in.
         Host-only (0.3.0): the rooms keep their own, and the helper remembers ended ids itself (the ended table)."""
@@ -1955,9 +1963,8 @@ class Public(Handler):
         session = nogon_cookie(self.headers)
         answer = lg.nogon.profile(session=session) if session else None
         if answer is None or answer[0] == "out":
-            own = lg.own_sid(self.headers)          # this browser's helper id, when Nogon's own cookie is gone
-            outcome, row = lg.check_sid(own) if own else ("out", None)
-            if outcome == "ok" and row["kind"] == "browser":
+            outcome, row = lg.browser(self.headers)     # this browser's helper id, when Nogon's own cookie is gone
+            if outcome == "ok":
                 session, answer = row["hister_session"], ("ok", row["username"], row["user_id"])
             elif outcome in ("down", "off"):
                 return self.unavailable(outcome)
@@ -2039,8 +2046,7 @@ class Public(Handler):
 
     def sessions(self, new_token=None, status=200):
         lg = self.login
-        sid = lg.own_sid(self.headers)
-        outcome, row = lg.check_sid(sid) if sid else ("out", None)
+        outcome, row = lg.browser(self.headers)
         if outcome in ("down", "off"):
             return self.unavailable("user-handling-off" if outcome == "off" else "down")
         if outcome != "ok":
@@ -2126,7 +2132,7 @@ class Public(Handler):
             return self.json(413, {"error": "request body too large"})
         if not self.same_origin():
             return self.page(403, message_page(self.headers, "Refused", "That must come from the sessions page."))
-        outcome, me = lg.check_sid(lg.own_sid(self.headers) or "")
+        outcome, me = lg.browser(self.headers)
         if outcome != "ok":
             return self.redirect("/machiya/sessions")
         try:

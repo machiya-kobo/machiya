@@ -1107,6 +1107,86 @@ class RoomSessionTest(HelperBase):
             self.assertNotIn("code=", str(headers))
         self.assertEqual(self.login.store.count(), n)
 
+    def test_the_sessions_page_is_for_a_browser_only(self):
+        """0.13.0: an app's id in the helper's own cookie, or in the shared one, is signed out there: no list, and no
+        action does anything. A browser's id in either works as before."""
+        creds, store = self.credentials(), self.login.store
+        app, browser = [creds[k]["X-Machiya-Session"] for k in ("app", "browser")]
+        client = store.add_client("Duet", ["https://claude.ai/cb"])
+
+        def grant():
+            store.create_grant(store.take_ocode(store.create_ocode(client, "https://claude.ai/cb", "c", "r", "s", "owner", 1)))
+            return store.grants_of("owner")[-1]["grant_id"]
+
+        def state():
+            return (sorted(r["rowid"] for r in store.of_user(1)), sorted(t["id"] for t in store.tokens_of("owner")),
+                    [g["grant_id"] for g in store.grants_of("owner")], sorted(self.fake.sessions))
+
+        def post(name, sid, form):
+            status, headers, body = self.public("POST", "/machiya/sessions", {
+                "Cookie": "%s=%s" % (name, sid), "Origin": PUBLIC,
+                "Content-Type": "application/x-www-form-urlencoded"}, urlencode(form))
+            return status, dict(headers).get("Location"), body
+
+        connector = grant()
+        idle = self.fake.signed_in()
+        store.create(idle, "owner", 1, "browser", "Old laptop")
+        store.q("UPDATE sessions SET last_seen = last_seen - ? WHERE label = 'Old laptop'", (hl.IDLE_AFTER + 60,))
+        rows = {r["label"]: r["rowid"] for r in store.of_user(1)}
+        token = store.tokens_of("owner")[0]["id"]
+        new = [("do", "token-new"), ("label", "pm"), ("room", "niwa")]
+        names = ("__Host-machiya_sso", "machiya_sso")
+        before = state()
+        for name in names:
+            status, headers, body = self.public("GET", "/machiya/sessions", {"Cookie": "%s=%s" % (name, app)})
+            self.assertEqual((status, body), (303, b""), name)
+            self.assertTrue(dict(headers)["Location"].startswith("/machiya/signin?return="))
+            for form in (new, {"do": "token-revoke", "token": token}, {"do": "connector-revoke", "grant": connector},
+                         {"do": "idle"}, {"do": "all"}, {"id": rows["Old laptop"]}, {"id": rows["iPhone"]}):
+                self.assertEqual(post(name, app, form), (303, "/machiya/sessions", b""), (name, form))
+                self.assertEqual(state(), before, (name, form))
+        for name in names:
+            status, _, body = self.public("GET", "/machiya/sessions", {"Cookie": "%s=%s" % (name, browser)})
+            self.assertEqual(status, 200, name)
+            self.assertIn(b"pm on the laptop", body)
+            self.assertIn(b"iPhone", body)
+            status, _, body = post(name, browser, new)
+            self.assertEqual(status, 200)
+            self.assertIn(b'class="token-value"', body)
+            made = [t["id"] for t in store.tokens_of("owner") if t["label"] == "pm"][0]
+            self.assertEqual(post(name, browser, {"do": "token-revoke", "token": made})[1], "/machiya/sessions?done=token")
+            self.assertEqual(state(), before)
+        self.assertEqual(post(names[0], browser, {"do": "connector-revoke", "grant": connector})[1],
+                         "/machiya/sessions?done=connector")
+        self.assertEqual(store.grants_of("owner"), [])
+        self.assertEqual(post(names[0], browser, {"do": "idle"})[1], "/machiya/sessions?done=idle")
+        self.assertNotIn(idle, self.fake.sessions)
+        self.assertEqual(post(names[0], browser, {"id": rows["iPhone"]})[1], "/machiya/sessions?done=one")
+        self.assertIsNone(store.get(app))
+        self.assertEqual(post(names[0], browser, {"do": "all"})[1], "/machiya/signed-out")
+        self.assertEqual(store.of_user(1), [])
+
+    def test_an_apps_id_in_the_cookie_is_signed_out_whatever_nogon_says(self):
+        """Nogon isn't asked about it: the sign-in page, never "unavailable" for a session that isn't a browser's."""
+        app = self.credentials()["app"]["X-Machiya-Session"]
+        self.age()
+        self.fake.close()
+        cookie = {"Cookie": "__Host-machiya_sso=" + app}
+        self.assertEqual(self.public("GET", "/machiya/sessions", cookie)[0], 303)
+        self.fake = FakeNogon()                                 # for tearDown
+
+    def test_an_app_ends_its_own_session_only(self):
+        """Its own route (Bearer), as before, and the cookie route too: each ends the session the id belongs to."""
+        for carry in ("Authorization", "Cookie"):
+            creds = self.credentials()
+            app, browser = [creds[k]["X-Machiya-Session"] for k in ("app", "browser")]
+            h = {"Authorization": "Bearer " + app} if carry == "Authorization" else {
+                "Cookie": "__Host-machiya_sso=" + app, "Origin": PUBLIC}
+            status, _, _ = self.public("POST", "/machiya/signout", dict(h, **{"Content-Length": "0"}))
+            self.assertEqual(status, 204 if carry == "Authorization" else 303)
+            self.assertIsNone(self.login.store.get(app), carry)
+            self.assertIsNotNone(self.login.store.get(browser), carry)
+
     # the hosted pages' hosts (proxied origins)
 
     def test_proxied_origin_round_trip(self):

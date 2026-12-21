@@ -98,6 +98,8 @@ Room tokens (`mht_…`, [identity.md](../identity.md#room-tokens)) are for pm, [
 - the room tokens (made, last used, Revoke; New Token);
 - the connectors you allowed through the OAuth server (where each returns to, what it reads, last used, Revoke), when that server is on.
 
+The page and its buttons need a browser's sign-in (0.13.0). An app's id is signed out there; an app ends its own session with `POST /machiya/signout`.
+
 ### The OAuth server
 
 **One public MCP connector** (0.7.0; the owner's decision of 2026-10-28): Claude Duet, which runs in Anthropic's cloud, searches and reads your saved pages and default-vault notes through a read-only [machiya-mcp](mcp.md) on a Tailscale Funnel host. The helper is that connector's OAuth 2.1 server. Nogon, Kura and the helper's other ports stay tailnet-only.
