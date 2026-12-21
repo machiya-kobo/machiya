@@ -910,6 +910,147 @@ class FastYamlTest(unittest.TestCase):
             self.assertIsNone(vaultkit.note_front(YamlBombTest.BOMB))
 
 
+def cpu(fn, *args):
+    """Seconds of this thread's own processor time, so a busy machine doesn't count."""
+    start = time.thread_time()
+    fn(*args)
+    return time.thread_time() - start
+
+
+class LimitsTest(unittest.TestCase):
+    """v0.44: no note keeps a page waiting or an index from finishing. The patterns take time in proportion to the text,
+    and a render that would take too much work is a line that says so, decided by counting, not by the clock."""
+
+    UNITS = ("[[", "[[a ", "[[a|", "[[a#", "![[", "![[a|", "![", "![](", "![a](b", "<!--", "](", "> [!a] ", "`")
+    WORK = {"brackets": "[" * 20000, "link starts": "[a](" * 10000, "image starts": "![" * 10000,
+            "references": "[a]: " + '"' * 20000 + " x", "backticks": "`" * 20000 + "a", "tags": "<a " * 40000,
+            "attributes": "<a b='" * 20001, "comments": "<!-- " * 40000, "fences": "~~~a\n" * 20000,
+            "wide tables": "|a" * 600 + "\n" + "|-" * 600 + "\n" + "|\n" * 40000, "stars": "***a " * 40000,
+            "underscores": "__a _b " * 15000, "hashes": "# a" + "#" * 60000 + "a", "rules": "___\n" * 30000,
+            "open tags": "<p>" * 30000 + "</b>" * 30000, "paragraphs": "a\n\n" * 300000}
+
+    def patterns(self):
+        from vaultkit import front, notes, sanitize, vault
+        out = {n: r.sub for n, r in {"wikilink": front.WIKILINK_RE, "link": notes.LINK_RE, "embed": vault.EMBED_RE,
+                                     "image": vault.MDIMG_RE, "callout": vault.CALLOUT_RE}.items()}
+        out = {n: (lambda text, sub=sub: sub("", text)) for n, sub in out.items()}
+        return {**out, "first paragraph": notes.first_paragraph, "clean": lambda t: sanitize.clean(t, autolink=True)}
+
+    def test_time_grows_with_the_text_and_no_faster(self):
+        for name, fn in self.patterns().items():
+            for unit in self.UNITS + ("<b>x", "<b>", "https://a" + ")" * 60, "<a "):
+                with self.subTest(name, unit=unit):
+                    small, large = unit * (8000 // len(unit)), unit * (128000 // len(unit))
+                    took = cpu(fn, large)
+                    # 16 times the text: 256 times the time if it were quadratic. Short times are noise, so skip them.
+                    if took > 1:
+                        self.assertLess(took, 80 * min(cpu(fn, small) for _ in range(3)))
+
+    def test_links_match_as_before(self):
+        from vaultkit.front import WIKILINK_RE
+        from vaultkit.notes import LINK_RE
+        from vaultkit.vault import EMBED_RE, MDIMG_RE
+        text = ("[[A]] [[A#H]] [[A|b]] [[A#H|b c]] [[A\\|b]] [[ [[A]] [[A|b|c]] [[A|]] [[|b]] [[]] [[A]b]] [[A#]] ![[p.png]] "
+                "![[p.png|20]] ![[p.png|]] ![[A#H]] ![a](b) ![](b.png) ![a](b c) ![a]() ![a ![b](c) [[A\nB]] ![a](b!c)")
+        self.assertEqual([m.groups() for m in LINK_RE.finditer(text)], [
+            ("A", None, None), ("A", "#H", None), ("A", None, "b"), ("A", "#H", "b c"), ("A\\", None, "b"),
+            (" [[A", None, None), ("A", None, "b|c"), ("A", "#", None), ("A\nB", None, None)])
+        self.assertEqual([m.groups() for m in WIKILINK_RE.finditer("[[A#H|b]] ![[c]]")], [("A", "b"), ("c", None)])
+        self.assertEqual([m.groups() for m in EMBED_RE.finditer(text)],
+                         [("p.png", None), ("p.png", "20"), ("p.png", ""), ("A", None)])
+        self.assertEqual([m.groups() for m in MDIMG_RE.finditer(text)],
+                         [("a", "b"), ("", "b.png"), ("a ![b", "c"), ("a", "b!c")])
+        long = "![a](data:image/png;base64,%s)" % ("A" * 100000)
+        self.assertEqual(MDIMG_RE.sub("", long), "")
+
+    def vault(self):
+        v = vaultkit.Vault("/nonexistent")
+        v.notes, v.by_name, v.assets, v._key = {}, {}, {}, v.key()
+        return v
+
+    def render(self, v, text, rel="n.md", **kw):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            html = v.render(vaultkit.Note(rel, {}, text), "", **kw)
+        return html, out.getvalue()
+
+    def test_a_note_that_takes_too_much_work_says_so(self):
+        from unittest import mock
+        from vaultkit import limits
+        from vaultkit.limits import TOO_LARGE
+        v = self.vault()
+        with mock.patch.object(limits, "BUDGET", limits.BUDGET // 10):              # the counting, in a tenth of the time
+            for what, text in self.WORK.items():
+                with self.subTest(what):
+                    html, log = self.render(v, text, what + ".md")
+                    self.assertEqual(html, TOO_LARGE)
+                    self.assertIn("vault: %s.md: too large to render" % what, log)
+        got = []
+        self.assertLess(cpu(lambda: got.append(self.render(v, self.WORK["tags"], "b.md"))), 30)      # about 2 in fact
+        self.assertEqual(got[0][0], TOO_LARGE)
+        html, log = self.render(v, self.WORK["brackets"], "brackets.md")
+        self.assertEqual((html, log), (TOO_LARGE, ""))                              # not tried or logged again
+        self.assertEqual(self.render(v, "short now", "brackets.md")[0], "<p>short now</p>")
+
+    def test_the_verdict_is_the_same_every_time(self):
+        from vaultkit.limits import Budget, TooLarge, convert
+        text = "Some *text* with [a link](https://example.com) and `code`.\n\n- a\n- b\n\n|a|b|\n|-|-|\n|1|2|\n" * 50
+        used = []
+        for _ in range(2):
+            b = Budget()
+            convert(text, b, extensions=["tables"])
+            used.append(b.left)
+        self.assertEqual(used[0], used[1])
+        spent = Budget().left - used[0]
+        self.assertLess(spent, 12 * len(text))                                     # an ordinary note is far below it
+        convert(text, Budget(spent), extensions=["tables"])
+        with self.assertRaises(TooLarge):
+            convert(text, Budget(spent - 1), extensions=["tables"])
+
+    def test_the_output_is_markdowns_own(self):
+        import markdown
+        from vaultkit.limits import convert
+        ext = {"extensions": ["tables", "fenced_code", "sane_lists", "nl2br"], "output_format": "html"}
+        marks = ["*", "**", "***", "_", "__", "___", "a", " ", "b c", "\n", "\\*", "`"]
+        import random
+        rnd = random.Random(44)
+        texts = ["".join(rnd.choice(marks) for _ in range(rnd.randrange(4, 24))) for _ in range(600)]
+        html = ["<div>", "</div>", "<b>", "</b>", "<!-- a -->", "<!--", "a", "\n", "\n\n", "<hr>", "```", "~~~", "- ", "> ", "|a|b|\n",
+                "|-|-|\n", "[a](b)", "[a]", "[a]: b\n", "![a](b)", "&amp;", "<a href='b'>", "</a>", "# "]
+        texts += ["".join(rnd.choice(html) for _ in range(rnd.randrange(3, 16))) for _ in range(600)]
+        texts += [text for _, _, text in vaultkit.read_notes(os.path.join(ROOT, "sample-vault"))]
+        for text in texts:
+            self.assertEqual(convert(text, **ext), markdown.markdown(text, **ext), repr(text))
+
+    def test_sizes(self):
+        import contextlib
+        import io
+        from vaultkit import limits
+        v = self.vault()
+        line = "An ordinary line of text, with a [[link]] in it.\n\n"
+        ordinary = line * (300_000 // len(line))                                   # more than any note written by hand
+        self.assertIn("An ordinary line", self.render(v, ordinary)[0])
+        html, log = self.render(v, "a" * (limits.MAX_RENDER + 1))
+        self.assertEqual(html, limits.TOO_LARGE)
+        self.assertIn("too large to render", log)
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, size in (("Big.md", limits.MAX_NOTE + 1), ("Fits.md", limits.MAX_NOTE)):
+                with open(os.path.join(tmp, name), "w") as f:
+                    f.write("a" * size)
+            skipped = {}
+            with contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual([r for r, _, _ in vaultkit.read_notes(tmp, skipped)], ["Fits.md"])
+            self.assertEqual(skipped, {"Big.md": "left out: it is larger than %d bytes" % limits.MAX_NOTE})
+
+    def test_first_paragraph_without_comments(self):
+        from vaultkit.notes import no_comments
+        import re
+        for text in ("a <!-- b --> c", "<!---->a", "<!-->a-->b", "<!-- a", "a --> b <!-- c --> <!-- d", "<!-- <!-- a --> --> b", ""):
+            self.assertEqual(no_comments(text), re.sub(r"<!--.*?-->", "", text, flags=re.S), text)
+
+
 class MigrationNamesTest(unittest.TestCase):
     """Legacy and current field names are both read (docs/frontmatter.md); the current ones win."""
 

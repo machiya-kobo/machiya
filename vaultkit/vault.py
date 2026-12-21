@@ -21,12 +21,15 @@ from urllib.parse import quote
 import markdown
 
 from .git import Git
+from .limits import MAX_RENDER, TOO_LARGE, TooLarge, convert
 from .notes import FRONT_RE, LINK_RE, Note, e, read_notes, safe_path, shown
 from .sanitize import clean
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
-EMBED_RE = re.compile(r"!\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
-MDIMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+# v0.44: bounded like the wikilinks (front.py). An image's address has no limit (it may be a long data: URL), but ends where
+# the next image starts.
+EMBED_RE = re.compile(r"!\[\[([^\]|#]{1,512}+)(?:#[^\]|]{0,1024}+)?(?:\|([^\]]{0,1024}+))?\]\]")
+MDIMG_RE = re.compile(r"!\[([^\]]{0,1024}+)\]\(((?:[^)\s!]|!(?!\[))++)\)")
 CALLOUT_RE = re.compile(r"^> \[!(\w+)\][+-]?[ \t]*(.*)$", re.M)
 TASK_RE = re.compile(r"<li>(<p>)?\[([ xX])\] ")
 SMALLWEB_AUTOLINK_RE = re.compile(r"<((?:gemini|gopher)://[^\s<>\"']+)>", re.I)   # Markdown autolinks only http(s)
@@ -61,7 +64,7 @@ def resolve_in(by_name, target):
 
 class Vault:
     skipped = {}                    # v0.44: {path: reason} of the notes the last index() couldn't use, for a status page
-    _unread = _logged = {}
+    _unread = _logged = _unshown = {}
 
     def __init__(self, repo, subdir="", git=None):
         self.repo, self.subdir = repo, subdir
@@ -197,8 +200,24 @@ class Vault:
         The result is clean (v0.13, vaultkit.sanitize): raw HTML in a note never runs; "- [ ]" / "- [x]" items are
         checkboxes (class "task"), and bare URLs in the text are links. remote_images (v0.29): "click" for a page,
         where an image from another site waits for a click (a link on a retro page); "load" (the default): as before,
-        for API answers and anything another program renders."""
+        for API answers and anything another program renders.
+
+        v0.44: a note over MAX_RENDER characters, or one that takes too much work (limits.py), is TOO_LARGE, a line that
+        says so; it is logged by path and not tried again until its text changes."""
         self.index()
+        if self._unshown.get(note.rel) == note.text:
+            return TOO_LARGE
+        try:
+            if len(note.text) > MAX_RENDER:
+                raise TooLarge("more than %d characters" % MAX_RENDER)
+            out = self._render(note, base, retro, mode, prefix, remote_images)
+        except TooLarge as x:
+            print("vault: %s: too large to render (%s)" % (shown(note.rel), x), flush=True)
+            self._unshown = {**self._unshown, note.rel: note.text}
+            return TOO_LARGE
+        return out
+
+    def _render(self, note, base, retro, mode, prefix, remote_images):
         body = FRONT_RE.sub("", note.text, count=1)
 
         def embed(m):
@@ -235,8 +254,8 @@ class Vault:
         body = MDIMG_RE.sub(mdimg, body)
         body = LINK_RE.sub(link, body)
         body = CALLOUT_RE.sub(callout, body)
-        out = markdown.markdown(body, extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
-                                extension_configs={"tables": {"use_align_attribute": True}}, output_format="html")
+        out = convert(body, extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
+                      extension_configs={"tables": {"use_align_attribute": True}}, output_format="html")
         out = TASK_RE.sub(lambda m: '<li class="task">%s<input type="checkbox"%s disabled> '
                           % (m.group(1) or "", " checked" if m.group(2) != " " else ""), out)
         out = SMALLWEB_AUTOLINK_RE.sub(lambda m: '<a href="%s">%s</a>' % (m.group(1), m.group(1)), out)

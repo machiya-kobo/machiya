@@ -8,6 +8,7 @@ import stat
 import time
 
 from .front import FRONT_RE, PHONE_CONFLICT, _str, broken_front, note_front, tags_of
+from .limits import MAX_NOTE
 
 STAGES = [("evergreen", "Evergreen", "green"), ("budding", "Budding", "teal"), ("seedling", "Seedling", "yellow")]
 STAGE_MARK = {"evergreen": "[E]", "budding": "[B]", "seedling": "[S]"}
@@ -15,7 +16,7 @@ CONFIDENCE = ("certain", "likely", "possible", "speculative")
 TYPES = [("note", "Notes"), ("project", "Projects"), ("idea", "Ideas"), ("map", "Maps"), ("log", "Logs")]
 SKIP_DIRS = ("Templates",)         # besides dot directories
 
-LINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]+)(#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+LINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]{1,512}+)(#[^\]|]{0,1024}+)?(?:\|([^\]]{1,1024}+))?\]\]")   # v0.44: WIKILINK_RE's note
 
 
 def e(text):
@@ -28,6 +29,7 @@ def shown(rel):
 
 
 UNREADABLE_FRONT = "its frontmatter can't be read; shown without it"
+BIG = "left out: it is larger than %d bytes" % MAX_NOTE
 
 
 def read_notes(root, skipped=None):
@@ -61,7 +63,7 @@ def read_notes(root, skipped=None):
                 if hit and hit[0] == key:
                     fm, text, why = hit[1:]
                 else:
-                    fm, text, why = _read_note(full)
+                    fm, text, why = _read_note(full) if st.st_size <= MAX_NOTE else ({}, None, BIG)
                     if why and not (hit and hit[3] == why):
                         print("vault: %s: %s" % (shown(rel), why), flush=True)
                 # a file changed this close to now could change again within the same timestamp tick, unseen: read
@@ -205,9 +207,17 @@ def relative(value, today=None):
 PARA_SKIP = ("|", "<!--", "- ", "* ", "#", ">", "!", "```", "**Status", "**Host")
 
 
+def no_comments(text):
+    """text without its closed <!-- comments --> (v0.44: read once, however many are never closed)."""
+    out, at = [], 0
+    while (start := text.find("<!--", at)) >= 0 and (end := text.find("-->", start + 4)) >= 0:
+        out.append(text[at:start])
+        at = end + 3
+    return "".join(out) + text[at:]
+
+
 def first_paragraph(text, limit=160):
-    body = FRONT_RE.sub("", text, count=1)
-    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    body = no_comments(FRONT_RE.sub("", text, count=1))
     fence = False
     for para in re.split(r"\n\s*\n", body):
         lines = []

@@ -5,7 +5,9 @@ import re
 import yaml
 
 FRONT_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
-WIKILINK_RE = re.compile(r"\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+# v0.44: a link's target is at most 512 characters, its heading and alias 1,024, and none is given back once read (`}+`):
+# text full of brackets that close nothing is read once, not once per bracket. A link within those sizes matches as before.
+WIKILINK_RE = re.compile(r"\[\[([^\]|#]{1,512}+)(?:#[^\]|]{0,1024}+)?(?:\|([^\]]{1,1024}+))?\]\]")
 
 # Unresolved git conflict lines. A note with these doesn't parse, so a service
 # can list it as broken instead of silently dropping it.

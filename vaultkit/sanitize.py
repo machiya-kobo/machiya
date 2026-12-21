@@ -22,6 +22,8 @@ import re
 from html.parser import HTMLParser
 from urllib.parse import urljoin
 
+from .limits import TOO_LARGE, Budget, CountedParser, TooLarge
+
 ALLOWED = {"a", "abbr", "b", "blockquote", "br", "code", "dd", "del", "details", "div", "dl", "dt", "em",
            "figcaption", "figure", "h1", "h2", "h3", "h4", "h5", "h6", "hr", "i", "img", "input", "ins", "kbd", "li",
            "mark", "ol", "p", "pre", "s", "small", "span", "strong", "sub", "summary", "sup", "table", "tbody", "td",
@@ -54,15 +56,16 @@ def keep_class(value):
 
 def _trim(url):
     """A bare URL without the sentence around it: trailing .,;:!?'" and a closing bracket nobody opened."""
-    while url:
-        last = url[-1]
-        if last in ".,;:!?'\"":
-            url = url[:-1]
-        elif last in ")]}" and url.count(last) > url.count({")": "(", "]": "[", "}": "{"}[last]):
-            url = url[:-1]
-        else:
+    end = len(url)
+    extra = {c: url.count(c) - url.count(o) for o, c in ("()", "[]", "{}")}      # closing brackets nobody opened
+    while end:
+        last = url[end - 1]
+        if extra.get(last, 0) > 0:
+            extra[last] -= 1
+        elif last not in ".,;:!?'\"":
             break
-    return url
+        end -= 1
+    return url[:end]
 
 
 def safe_url(value, schemes=PAGE_SCHEMES, base=None):
@@ -77,15 +80,17 @@ def safe_url(value, schemes=PAGE_SCHEMES, base=None):
     return urljoin(base, v) if base else v
 
 
-class Sanitizer(HTMLParser):
+class Sanitizer(CountedParser, HTMLParser):
     def __init__(self, base=None, schemes=PAGE_SCHEMES, autolink=False, remote_images="load", own=None):
         super().__init__(convert_charrefs=True)
+        self.budget = Budget()
         self.base = base.rstrip("/") + "/" if base else None
         self.schemes, self.autolink = schemes, autolink
         if remote_images not in ("load", "click", "link"):
             raise ValueError("remote_images must be load, click or link, not %r" % (remote_images,))
         self.remote_images, self.own = remote_images, own
         self.out, self.skip, self.open = [], 0, []
+        self.count = {}                           # v0.44: how many of each tag are open, so nothing searches the list
 
     def handle_starttag(self, tag, attrs):
         if tag in DROP_WITH_CONTENT:
@@ -122,6 +127,13 @@ class Sanitizer(HTMLParser):
         self.out.append("<%s%s>" % (tag, "".join(kept)))
         if tag not in VOID:
             self.open.append(tag)
+            self.count[tag] = self.count.get(tag, 0) + 1
+
+    def pop(self):
+        tag = self.open.pop()
+        self.count[tag] -= 1
+        self.out.append("</%s>" % tag)
+        return tag
 
     def placeholder(self, attrs):
         """v0.29: an image from another site (an absolute http(s) address that isn't under `own`) as a placeholder
@@ -144,25 +156,22 @@ class Sanitizer(HTMLParser):
             return                                # <script/>: nothing inside to skip
         self.handle_starttag(tag, attrs)
         if tag in self.open[-1:] and tag not in VOID:
-            self.out.append("</%s>" % tag)
-            self.open.pop()
+            self.pop()
 
     def handle_endtag(self, tag):
         if tag in DROP_WITH_CONTENT:
             self.skip = max(0, self.skip - 1)
             return
-        if self.skip or tag not in ALLOWED or tag in VOID or tag not in self.open:
+        if self.skip or tag not in ALLOWED or tag in VOID or not self.count.get(tag):
             return
         while self.open:                          # close what was left open inside it, so the output stays balanced
-            t = self.open.pop()
-            self.out.append("</%s>" % t)
-            if t == tag:
+            if self.pop() == tag:
                 break
 
     def handle_data(self, data):
         if self.skip:
             return
-        if not self.autolink or any(t in NO_LINK_IN for t in self.open):
+        if not self.autolink or any(self.count.get(t) for t in NO_LINK_IN):
             self.out.append(html.escape(data, quote=False))
             return
         at = 0
@@ -178,12 +187,16 @@ class Sanitizer(HTMLParser):
     def close(self):
         super().close()
         while self.open:
-            self.out.append("</%s>" % self.open.pop())
+            self.pop()
 
 
 def clean(markup, base=None, schemes=PAGE_SCHEMES, autolink=False, remote_images="load", own=None):
-    """markup with everything not on the allow-list removed (see the module docstring)."""
+    """markup with everything not on the allow-list removed (see the module docstring). v0.44: TOO_LARGE for markup that
+    takes too much work to read (limits.py)."""
     s = Sanitizer(base, schemes, autolink, remote_images, own)
-    s.feed(markup or "")
-    s.close()
+    try:
+        s.feed(markup or "")
+        s.close()
+    except TooLarge:
+        return TOO_LARGE
     return "".join(s.out)
