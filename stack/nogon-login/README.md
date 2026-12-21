@@ -39,7 +39,7 @@ dev/gate0.sh                               # the phase-0 proof: a dev stack, Pla
 
 | Nogon said | Answer |
 |---|---|
-| 200 with a JSON `username` | `200 {"username", "user_id", "via": "session"\|"token", "kind": "room"\|"token"\|"app"\|"browser"\|"hister-token", "room", "prefs"}` (the row's expiry slides; `prefs`: the account's Shared settings, 0.2.0) |
+| 200 with a JSON `username` | `200 {"username", "user_id", "via": "session"\|"token", "kind": "room"\|"token"\|"app"\|"browser"\|"hister-token", "room", "prefs"}` (the row's expiry slides; `prefs`: the account's Shared settings, 0.2.0), and for a room token its `"label"`, the name it was given (0.13.0) |
 | 401/403, or the id is unknown or expired | `401 {"reason": "signed-out"}`; every id on that Nogon session is deleted, with the room sessions made from them |
 | (the helper itself) another room's session, or a token for other rooms | `401 {"reason": "wrong-room"}` |
 | (the helper itself) a legacy credential after the switch | `401 {"reason": "legacy-off"}` |
@@ -52,7 +52,7 @@ helper and its state work, with Nogon's state as `"nogon": "ok"|"down"|"user-han
 helper's own state fails), so a Nogon outage alerts once, from Nogon's own `/health` probe.
 
 **Preferences** (0.2.0, [docs/contracts/prefs.md](../../docs/contracts/prefs.md)):
-- `GET`/`PUT /v1/prefs` takes the same one credential as `/v1/check`: the rooms forward their `/api/prefs` with the caller's own.
+- `GET`/`PUT /v1/prefs` takes the same one credential as `/v1/check`: the rooms forward their `/api/prefs` with the caller's own. Only a browser's session may `PUT` there (0.13.0): a token or an app's id gets `403 {"error", "reason": "read-only"}`.
 - `GET`/`PUT /machiya/api/prefs` takes `Authorization: Bearer mhs_…` or a Nogon token (`X-Access-Token`, `Bearer`), or the sign-in cookie. A cookie `PUT` needs an `Origin` among the return hosts: the hosted pages, through their nginx. There is no CORS.
 - Both answer `{"v": 1, "rev", "prefs", "updated"}` with `ETag: "<rev>"` (304 on `If-None-Match`), and a `PUT` merges only the keys sent.
 - Errors: 400 (the schema), 401 `{"error": "sign in", "signin"}`, 403, 413, 415, 503.

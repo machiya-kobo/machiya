@@ -68,7 +68,7 @@ A room asks `GET /v1/check` about a room session, an app's id or a room token, n
 
 | Answer | Meaning |
 |---|---|
-| `200 {username, user_id, via, kind, room}` | signed in |
+| `200 {username, user_id, via, kind, room}` | signed in. `kind` says what the credential is (`room`, `browser`, `app`, `token`, `hister-token`), and a room token's answer has its `label` (0.13.0) |
 | `401` | signed out. Every id on that Nogon session is dropped, with its room sessions |
 | `401 wrong-room` | another room's credential |
 | `401 legacy-off` | a legacy credential after the switch |
@@ -147,7 +147,7 @@ The next successful sign-in clears the marker. `provider=` without `auto=1` (a t
 
 The helper keeps each person's shared settings ([contracts/prefs.md](../contracts/prefs.md)) in their own file, `prefs.sqlite3`, beside the sessions file (`NOGON_LOGIN_PREFS_DB`). Each Nogon user's settings are keyed by `hi:<sha256(username)[:32]>`, derived only from the credential the helper resolved itself.
 
-- **The rooms and the landing page** keep their same-origin `/api/prefs`. They forward it to the internal `GET`/`PUT /v1/prefs` with the caller's own credential: exactly one of `X-Machiya-Session` or `X-Access-Token`, as for `/v1/check`, with `X-Machiya-Room`.
+- **The rooms and the landing page** keep their same-origin `/api/prefs`. They forward it to the internal `GET`/`PUT /v1/prefs` with the caller's own credential: exactly one of `X-Machiya-Session` or `X-Access-Token`, as for `/v1/check`, with `X-Machiya-Room`. Only a browser's session changes settings there (0.13.0): a token or an app reads them, and its `PUT` is a 403.
 - **Shiori's apps, extensions and scripts** call the public `GET`/`PUT /machiya/api/prefs` (on Nogon's own host) with `Authorization: Bearer mhs_…`, a room token or a Nogon token.
 - **The hosted pages** reach that same path through their own nginx with the sign-in cookie. A `PUT` then needs an `Origin` among the return hosts. There is no CORS.
 - **First render:** `/v1/check` carries the Shared values as `prefs`, so a room draws a fresh browser's first page in your theme.

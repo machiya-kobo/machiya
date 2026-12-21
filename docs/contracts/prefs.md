@@ -45,6 +45,8 @@ Anything else is **400**. At most 100 keys per person, and a body of at most 512
 | `GET`, `PUT /v1/prefs` on nogon-login's internal port (8081) | the rooms and landing, forwarding | exactly one of `X-Machiya-Session: mhs_…|mhr_…|mht_…` (with the room's `X-Machiya-Room`) or `X-Access-Token: <Nogon token>`, as for `/v1/check`; anything else is 400 |
 | `GET`, `PUT /machiya/api/prefs` on nogon-login's public port (8080, on Nogon's host) | Shiori's apps (`Authorization: Bearer mhs_…`), extensions, Linux and scripts (a room token `Authorization: Bearer mht_…`, or a Nogon token: `X-Access-Token` or `Bearer`; this is Nogon's own host), the hosted pages (their own room cookie, through their nginx, nogon-login 0.3.0) | one credential; a `PUT` carried by the cookie must have an `Origin` among the helper's return hosts. There is no CORS: no other site's page may read or write it |
 
+**Who may write:** a write through a room needs a browser's session (nogon-login 0.13.0; anything else is a 403), while the public route takes an app's id or a token, as before.
+
 **GET** answers `200` with `Cache-Control: no-store` and `ETag: "<rev>"`; with a matching `If-None-Match` it answers `304`:
 
 ```json
@@ -67,7 +69,7 @@ Anything else is **400**. At most 100 keys per person, and a body of at most 512
 |---|---|
 | 400 | not `{"prefs": {…}}`, a key or value the schema refuses, or (on `/v1/prefs`) not exactly one credential |
 | 401 | signed out: `{"error": "sign in", "signin": "<the helper's sign-in address>"}` |
-| 403 | a PUT carried by a cookie from another site |
+| 403 | a PUT carried by a cookie from another site, or (through a room, nogon-login 0.13.0) one with a token or an app's id; a room before vaultkit 0.44 answers the second with 401 |
 | 405 | another method |
 | 413 | body too large |
 | 415 | not JSON |
@@ -83,7 +85,7 @@ Anything else is **400**. At most 100 keys per person, and a body of at most 512
 | the Tailscale fallback, `open` mode | no: 503 or the room's own store |
 | a room with no helper (identity file, Tailscale, open, or nogon mode without `*_AUTH_URL`) | the room's own store, with the same API and the same client rules |
 
-**Each write is logged by key name** (nogon-login 0.6.1): one line with the writer (the room, the hosted pages' host or the credential's kind), its User-Agent, the keys sent and the keys that changed, and the rev; never a value.
+**Each write is logged by key name** (nogon-login 0.6.1): one line with the writer (the room, the hosted pages' host or how the credential came, and since 0.13.0 its kind, never the credential), its User-Agent, the keys sent and the keys that changed, and the rev; never a value.
 
 **Sign-out leaves preferences alone**: they are account data, not session data. `nogon_login.py prefs delete --user NAME` removes them, for an account that is deleted (and might be made again under the same name).
 
@@ -93,7 +95,7 @@ A room keeps its same-origin `/api/prefs`, so `machiya.js`, the page's `<meta na
 
 1. It passes the request to `/v1/prefs` with the **caller's own credential** and the room's origin (`X-Machiya-Room`): the room's own cookie (a room session, vaultkit 0.22), an app's id or a room token as `X-Machiya-Session`, or (legacy) the caller's Nogon token as `X-Access-Token`. It never sends a user id.
 2. A `PUT` carried by the cookie must be same-origin with the room (`origins`: its public address), else 403. One with `Authorization` or `X-Access-Token` is a client's.
-3. `If-None-Match` goes along, and the helper's answer comes back as it is: 200 with its `ETag`, 304, 400.
+3. `If-None-Match` goes along, and the helper's answer comes back as it is: 200 with its `ETag`, 304, 400, 403.
 4. The helper unreachable or failing gives 503. Signed out at the helper gives 401 with the sign-in address.
 5. In the fallback (the owner's Tailscale login, sign-in unavailable) the answer is 503: there is no account then, and the page keeps its local values.
 6. It returns `None` when the room has no helper. The room then answers from its own store (`signin.handle_prefs`), as before.

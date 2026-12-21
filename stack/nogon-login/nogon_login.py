@@ -69,7 +69,7 @@ sys.path.insert(0, HERE)
 
 from vaultkit import names as vnames, nogonauth, prefs as vprefs, shell, signin as vsignin   # noqa: E402
 
-VERSION = "0.12.0"
+VERSION = "0.13.0"
 APPLE_APP_ID = re.compile(r"^[A-Z0-9]{10}\.[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
 SID_PREFIX = nogonauth.SID_PREFIX
 SID_RE = nogonauth.SID_RE
@@ -84,6 +84,7 @@ OUT_MAX_AGE = nogonauth.OUT_MAX_AGE    # the signed-out marker (<sign-in cookie>
 FAILED_MAX_AGE = 600                    # after a failed automatic round trip: the page, not another try
 HEALTH_TTL = 10
 NOGON_TIMEOUT = 2.0
+WRITERS = ("room", "browser")   # the kinds (resolve) that may change settings through a room: a browser's session
 MAX_BODY = 4096
 RETURN_MAX_AGE = 600
 LOG = lambda *a: print(*a, file=sys.stderr, flush=True)        # noqa: E731
@@ -863,10 +864,10 @@ class Login:
         self.legacy_said = {}
 
     def who(self, kind, value, rooms=None):
-        """A credential -> ("ok", username) | ("out", reason) | ("off",) | ("down",): the same checks as /v1/check
-        (resolve)."""
+        """A credential -> ("ok", username, kind) | ("out", reason) | ("off",) | ("down",): the same checks and the same
+        kind as /v1/check (resolve)."""
         answer = self.resolve(kind, value, rooms)
-        return ("ok", answer[1]["username"]) if answer[0] == "ok" else answer
+        return ("ok", answer[1]["username"], answer[1]["kind"]) if answer[0] == "ok" else answer
 
     def resolve(self, kind, value, rooms=None):
         """One credential -> ("ok", info) | ("out", reason) | ("off",) | ("down",). info: username, user_id, kind
@@ -1525,7 +1526,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         """GET/PUT of the account's settings (docs/contracts/prefs.md) for one credential: the key is only ever the
         user that credential proves (resolved as /v1/check does; `rooms`: the asking room's origins, None for the
         helper's own callers). A PUT carried by a cookie must come from `origins` (default: the return hosts' pages).
-        Values are never logged."""
+        Through a room only a browser's session writes (0.13.0, WRITERS); a token or an app there reads. Values are
+        never logged."""
         lg = self.login
         if self.command == "PUT":
             body = vsignin.read_body(self.headers, self.rfile, vprefs.MAX_BODY)
@@ -1544,6 +1546,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
         if who[0] != "ok":
             return self.json(503, {"error": "preferences unavailable",
                                    "reason": "user-handling-off" if who[0] == "off" else "hister-unavailable"})
+        if self.command == "PUT" and rooms is not None and who[2] not in WRITERS:
+            LOG("nogon-login: prefs write refused via room %s kind=%s" % (rooms[0] if rooms else "-", who[2]))
+            return self.json(403, {"error": "only a browser's sign-in can change settings through a room",
+                                   "reason": "read-only"})
         key = user_key(who[1])
         try:
             if self.command != "PUT":
@@ -1561,18 +1567,19 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 after = lg.prefs.write(key, changes)
             except vprefs.PrefsError as ex:
                 return self.json(400, {"error": str(ex)})
-            self.log_prefs_write(kind, cookie, rooms, origins, changes, before, after)
+            self.log_prefs_write(kind, cookie, rooms, origins, changes, before, after, who[2])
             return self.reply(vsignin.prefs_answer(200, *after))
         except (sqlite3.Error, OSError) as ex:
             LOG("nogon-login: the prefs file failed: %s" % type(ex).__name__)
             return self.json(503, {"error": "preferences unavailable"})
 
-    def log_prefs_write(self, kind, cookie, rooms, origins, changes, before, after):
-        """One line per prefs PUT: who wrote (the room, the hosted pages' host or the credential's kind, and the
-        client's User-Agent), the keys sent and the keys whose value changed, and the rev. Key names only, never values:
-        enough to tell which client keeps writing a setting back."""
-        if rooms:
-            via = "room " + rooms[0]
+    def log_prefs_write(self, kind, cookie, rooms, origins, changes, before, after, said):
+        """One line per prefs PUT: who wrote (the room, the hosted pages' host or how the credential came; what kind it
+        is, as /v1/check says it (`said`, 0.13.0), never the credential; and the client's User-Agent), the keys sent
+        and the keys whose value changed, and the rev. Key names only, never values: enough to tell which client keeps
+        writing a setting back."""
+        if rooms is not None:                       # "-": a room too old to say which it is
+            via = "room %s" % (rooms[0] if rooms else "-")
         elif cookie and origins:
             via = "pages " + origins[0]
         elif cookie:
@@ -1581,8 +1588,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
             via = {"sid": "app session", "rtoken": "room token"}.get(kind, "nogon token")
         changed = sorted(k for k in changes if before[1].get(k) != after[1].get(k))
         ua = "".join(c for c in (self.headers.get("User-Agent") or "-") if " " <= c <= "~")[:100]
-        LOG("nogon-login: prefs write via %s keys=%s changed=%s rev %s->%s ua=%s"
-            % (via, ",".join(sorted(changes))[:200] or "-", ",".join(changed)[:200] or "-", before[0], after[0], ua))
+        LOG("nogon-login: prefs write via %s kind=%s keys=%s changed=%s rev %s->%s ua=%s"
+            % (via, said, ",".join(sorted(changes))[:200] or "-", ",".join(changed)[:200] or "-", before[0], after[0], ua))
 
     def prefs_origins(self):
         s = self.login.s
@@ -1648,9 +1655,11 @@ class Internal(Handler):
                 if info["kind"] == "oauth":
                     return self.json(200, {k: info[k] for k in ("username", "user_id", "via", "kind", "scopes",
                                                                 "resource", "client_id")})
-                return self.json(200, {"username": info["username"], "user_id": info["user_id"], "via": info["via"],
-                                       "kind": info["kind"], "room": info.get("room"),
-                                       "prefs": lg.shared_prefs(info["username"])})
+                data = {"username": info["username"], "user_id": info["user_id"], "via": info["via"],
+                        "kind": info["kind"], "room": info.get("room"), "prefs": lg.shared_prefs(info["username"])}
+                if info["kind"] == "token":         # 0.13.0: the name the token was given, for the room's log
+                    data["label"] = info["label"]
+                return self.json(200, data)
             if answer[0] == "out":
                 return self.json(401, {"reason": answer[1] if len(answer) > 1 else "signed-out"})
             return self.json(503, {"reason": "user-handling-off" if answer[0] == "off" else "hister-unavailable"})

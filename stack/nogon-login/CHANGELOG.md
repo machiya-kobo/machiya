@@ -1,5 +1,12 @@
 # Changelog: nogon-login (hister-login until 0.7.3)
 
+## 0.13.0
+
+- **Through a room, only a browser changes settings:** a `PUT /v1/prefs` with a room token, a Nogon token or an app's id is a 403 (`{"error", "reason": "read-only"}`) and changes nothing. Reading works as before. `/machiya/api/prefs`, where Shiori's apps, extensions and scripts keep their settings in step, is unchanged.
+- **`/v1/check` names a room token:** the answer for one has its `label`, the name it was given, so a room's log can say which token it was. Nothing else in the answer changes. (`kind` has been there since 0.3.0; rooms decide by it from vaultkit 0.44.)
+- Every "prefs write" log line says the credential's kind (`kind=room`, `browser`, `app`, `token` or `hister-token`), never the credential, and a write refused through a room logs a line of its own.
+- Deploy it in any order with the rooms. A room before vaultkit 0.44 shows the new 403 as a 401.
+
 ## 0.12.0
 
 - **The footnotes say what you get:** the sign-in's reads "Sign in once for every app on this device, until you sign out."; Sessions' reads "Sign out a session here and every app ends it within a minute."; Room Tokens' reads "For scripts and agents. A token opens only the apps you check, never Nogon." (they explained how the sign-in is built).

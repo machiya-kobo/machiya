@@ -1019,12 +1019,93 @@ class RoomSessionTest(HelperBase):
             self.assertEqual(status, 200)
         lines = [l for l in self.err.getvalue().splitlines() if "prefs write" in l]
         self.assertEqual(lines[-2:], [
-            "nogon-login: prefs write via room %s keys=palette,theme changed=palette,theme rev 0->1 "
+            "nogon-login: prefs write via room %s kind=room keys=palette,theme changed=palette,theme rev 0->1 "
             "ua=konbini/0.27 (vaultkit)" % KURA_O,
-            "nogon-login: prefs write via room %s keys=palette,theme changed=palette rev 1->2 "
+            "nogon-login: prefs write via room %s kind=room keys=palette,theme changed=palette rev 1->2 "
             "ua=konbini/0.27 (vaultkit)" % KURA_O])
         self.assertNotIn("tokyo-night", self.err.getvalue())        # key names only, never values
         self.assertNotIn("dracula", self.err.getvalue())
+
+    def credentials(self):
+        """One of each: {kind as /v1/check says it: the header that carries it to the helper}."""
+        _, sid, nonce, code, _ = self.trip()
+        app = self.login.store.create(self.fake.signed_in(), "owner", 1, "app", "iPhone")
+        tok = hl.nogonauth.RTOKEN_PREFIX + hl.b64e(os.urandom(32))
+        self.login.store.add_token(tok, "owner", "pm on the laptop", [KURA_O], user_id=1)
+        return {"room": {"X-Machiya-Session": self.redeem(code, nonce=nonce)[1]["session"]},
+                "browser": {"X-Machiya-Session": sid}, "app": {"X-Machiya-Session": app},
+                "token": {"X-Machiya-Session": tok}, "hister-token": {"X-Access-Token": "tok-owner"}}
+
+    def test_check_says_the_kind_and_a_tokens_label(self):
+        """0.13.0: the kind for every credential (the rooms decide by it), and the token's name, never the token."""
+        for kind, h in self.credentials().items():
+            status, _, body = self.internal("GET", "/v1/check", dict(h, **{"X-Machiya-Room": KURA_O}))
+            info = json.loads(body)
+            self.assertEqual((status, info["kind"], info["username"]), (200, kind, "owner"))
+            self.assertEqual(sorted(info), sorted(["username", "user_id", "via", "kind", "room", "prefs"]
+                                                  + (["label"] if kind == "token" else [])), kind)
+            for value in h.values():
+                self.assertNotIn(value.encode(), body)
+            if kind == "token":
+                self.assertEqual(info["label"], "pm on the laptop")
+
+    def test_only_a_browser_writes_settings_through_a_room(self):
+        """0.13.0: a token and an app read the account's settings in a room; a write is a 403 that changes nothing."""
+        creds = self.credentials()
+        body = json.dumps({"prefs": {"theme": "day"}}).encode()
+        put = {"Content-Type": "application/json", "Content-Length": str(len(body))}
+        for room in (KURA_O, None):                      # None: a room too old to say which it is
+            named = {"X-Machiya-Room": room} if room else {}
+            for kind in ("app", "hister-token") + (("token",) if room else ()):
+                h = dict(creds[kind], **named)
+                self.assertEqual(self.internal("GET", "/v1/prefs", h)[0], 200, kind)
+                status, _, out = self.internal("PUT", "/v1/prefs", dict(h, **put), body)
+                self.assertEqual((status, json.loads(out)["reason"]), (403, "read-only"), kind)
+                self.assertIn("nogon-login: prefs write refused via room %s kind=%s\n" % (room or "-", kind),
+                              self.err.getvalue())
+        self.assertEqual(self.login.prefs.principals(), [])
+        for kind in ("browser", "room"):
+            h = dict(creds[kind], **{"X-Machiya-Room": KURA_O})
+            self.assertEqual(self.internal("PUT", "/v1/prefs", dict(h, **put), body)[0], 200, kind)
+            self.assertIn("prefs write via room %s kind=%s keys=theme " % (KURA_O, kind), self.err.getvalue())
+        # a credential that isn't good is still a 401, not a 403
+        status, _, _ = self.internal("PUT", "/v1/prefs", dict(put, **{"X-Machiya-Session": "mht_" + "x" * 43,
+                                                                      "X-Machiya-Room": KURA_O}), body)
+        self.assertEqual(status, 401)
+
+    def test_apps_and_tokens_still_write_on_the_public_route(self):
+        """docs/contracts/prefs.md: Shiori's apps (their id), extensions and scripts (a token) keep their settings in step
+        at /machiya/api/prefs."""
+        creds = self.credentials()
+        for n, kind in enumerate(("app", "token", "hister-token")):
+            value = list(creds[kind].values())[0]
+            body = json.dumps({"prefs": {"kura.n": str(n)}}).encode()
+            status, _, out = self.public("PUT", "/machiya/api/prefs", {
+                "Authorization": "Bearer " + value, "Content-Type": "application/json", "Content-Length": str(len(body))}, body)
+            self.assertEqual((status, json.loads(out)["prefs"]["kura.n"]), (200, str(n)), kind)
+        body = b'{"prefs": {"kura.n": "9"}}'
+        status, _, _ = self.public("PUT", "/machiya/api/prefs", {
+            "Cookie": "machiya_sso=" + creds["browser"]["X-Machiya-Session"], "Origin": KURA_O,
+            "Content-Type": "application/json", "Content-Length": str(len(body))}, body)
+        self.assertEqual(status, 200)
+        log = self.err.getvalue()
+        for said in ("app session kind=app", "room token kind=token", "nogon token kind=hister-token",
+                     "browser cookie kind=browser"):
+            self.assertIn("prefs write via %s keys=kura.n " % said, log)
+        for h in creds.values():
+            for value in h.values():
+                self.assertNotIn(value, log)
+
+    def test_an_apps_id_never_gets_a_rooms_code(self):
+        """An app's id in the helper's own cookie isn't a browser signed in: the sign-in page, no code, no new id."""
+        app = self.credentials()["app"]["X-Machiya-Session"]
+        n = self.login.store.count()
+        for name in ("__Host-machiya_sso", "machiya_sso"):
+            status, headers, _ = self.public("GET", "/machiya/signin?" + urlencode(
+                {"return": KURA, "state": hl.nogonauth.state_hash("x" * 43)}), {"Cookie": "%s=%s" % (name, app)})
+            self.assertEqual(status, 200, name)
+            self.assertNotIn("code=", str(headers))
+        self.assertEqual(self.login.store.count(), n)
 
     # the hosted pages' hosts (proxied origins)
 
