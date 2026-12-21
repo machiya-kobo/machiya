@@ -788,7 +788,8 @@ class NogonAuth:
             one with Bearer or X-Access-Token is a client's, as for every API;
           - If-None-Match goes along (304), the answer comes back as it is (the contract's JSON, ETag "<rev>");
           - the helper unreachable or failing: 503 {"error": "preferences unavailable"}; signed out there: 401 with
-            the sign-in address. The body never reaches a log."""
+            the sign-in address; a write the helper refuses for this credential (nogon-login 0.13: a token's or an
+            app's): 403, and it stays signed in. The body never reaches a log."""
         from . import signin as vsignin             # signin imports shell; nogonauth stays importable on its own
         if self.standalone:
             return None
@@ -834,7 +835,7 @@ class NogonAuth:
             if method == "PUT":                     # the first render's copy follows at once on this room
                 self._new_prefs(kind, value, parsed["prefs"])
             return vsignin.prefs_answer(200, parsed["rev"], parsed["prefs"], parsed.get("updated") or {})
-        if status in (400, 413, 415) and isinstance(parsed, dict):
+        if status in (400, 403, 413, 415) and isinstance(parsed, dict):     # 403 (v0.44): this credential only reads
             return vsignin._json(status, {"error": str(parsed.get("error") or "refused")[:300]})
         if status in (401, 403):
             self.forget(kind, value)

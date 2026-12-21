@@ -259,6 +259,23 @@ class ForwardTest(unittest.TestCase):
         self.assertEqual(self.auth.forward_prefs(res, "PUT", Headers(("X-Access-Token", "tok-owner"),
                                                                       ("Content-Type", "text/plain")), body)[0], 415)
 
+    def test_a_write_refused_for_the_credential_is_a_403(self):
+        """v0.44: the helper lets a token read settings, not write them: 403 with its words, and still signed in."""
+        tok = Headers(("X-Access-Token", "tok-owner"), ("Content-Type", "application/json"))
+        self.helper.ok("tok-owner")
+        res = quiet(self.auth.resolve, tok, False, "/api/prefs")
+        answer = self.helper.prefs_answer
+        self.helper.prefs_answer = lambda method, *a: (403, b'{"error": "only a browser", "reason": "read-only"}') \
+            if method == "PUT" else answer(method, *a)
+        status, _, body = self.auth.forward_prefs(res, "PUT", tok, b'{"prefs": {"theme": "day"}}')
+        self.assertEqual((status, json.loads(body)), (403, {"error": "only a browser"}))
+        self.assertEqual(self.auth.forward_prefs(res, "GET", tok)[0], 200)
+        n = len(self.helper.calls)
+        self.assertTrue(quiet(self.auth.resolve, tok, False, "/api/prefs"))
+        self.assertEqual(len(self.helper.calls), n)                               # the good check is kept
+        self.helper.prefs_answer = lambda *a: (403, b"")                          # one that says nothing: as before
+        self.assertEqual(self.auth.forward_prefs(res, "GET", tok)[0], 401)
+
     def test_fallback_down_and_signed_out(self):
         quiet(self.auth.resolve, self.cookie(), True, "/")
         self.helper.down = True
