@@ -9,6 +9,7 @@ import time
 
 from .front import FRONT_RE, PHONE_CONFLICT, _str, broken_front, note_front, tags_of
 from .limits import MAX_NOTE
+from .regions import visible
 
 STAGES = [("evergreen", "Evergreen", "green"), ("budding", "Budding", "teal"), ("seedling", "Seedling", "yellow")]
 STAGE_MARK = {"evergreen": "[E]", "budding": "[B]", "seedling": "[S]"}
@@ -217,7 +218,8 @@ def no_comments(text):
 
 
 def first_paragraph(text, limit=160):
-    body = no_comments(FRONT_RE.sub("", text, count=1))
+    """The first paragraph of prose, for a description (v0.44: without what an Obsidian %% comment %% hides)."""
+    body = no_comments(visible(FRONT_RE.sub("", text, count=1)))
     fence = False
     for para in re.split(r"\n\s*\n", body):
         lines = []

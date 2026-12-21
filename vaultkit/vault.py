@@ -23,6 +23,7 @@ import markdown
 from .git import Git
 from .limits import MAX_RENDER, TOO_LARGE, TooLarge, convert
 from .notes import FRONT_RE, LINK_RE, Note, e, read_notes, safe_path, shown
+from .regions import visible
 from .sanitize import clean
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
@@ -60,6 +61,14 @@ def resolve_in(by_name, target):
     if t.endswith(".md"):
         t = t[:-3]
     return by_name.get(t) or by_name.get(t.split("/")[-1])
+
+
+def _links(text):
+    """The matches of a note's wikilinks: in its frontmatter and its body, but not in an Obsidian comment (v0.44)."""
+    m = FRONT_RE.match(text)
+    body = m.end() if m else 0
+    yield from LINK_RE.finditer(text[:body])
+    yield from LINK_RE.finditer(visible(text[body:]))
 
 
 class Vault:
@@ -101,7 +110,7 @@ class Vault:
                 continue
             try:
                 n = Note(rel, fm, text)
-                targets[rel] = [m.group(1) for m in LINK_RE.finditer(text)]
+                targets[rel] = [m.group(1) for m in _links(text)]
             except Exception as x:
                 failed[shown(rel)] = "left out: it can't be indexed (%s)" % type(x).__name__
                 continue
@@ -218,7 +227,7 @@ class Vault:
         return out
 
     def _render(self, note, base, retro, mode, prefix, remote_images):
-        body = FRONT_RE.sub("", note.text, count=1)
+        body = visible(FRONT_RE.sub("", note.text, count=1))            # v0.44: no Obsidian %% comments %%
 
         def embed(m):
             name, size = m.group(1).strip(), (m.group(2) or "").strip()

@@ -1051,6 +1051,53 @@ class LimitsTest(unittest.TestCase):
             self.assertEqual(no_comments(text), re.sub(r"<!--.*?-->", "", text, flags=re.S), text)
 
 
+class HiddenTest(unittest.TestCase):
+    """v0.44: Obsidian's %% comments %% are for the writer. They don't show anywhere, unless they are in code."""
+
+    def test_visible(self):
+        cases = {
+            "a %%x%% b": "a b", "%%x%%": "", "a\n%%x%%\nb": "a\nb", "a\n\n%%\nx\n\ny\n%%\n\nb": "a\n\n\nb", "a %%x\n\ny%% b": "a b",
+            "%%x%% a %%y%%": " a ", "%%x%%%%y%%z": "z", "100%% sure": "100%% sure", "a\n%% never closed\n\nb": "a\n",
+            "> %%x%% a": "> a", "- %%x%%\n- b": "- \n- b", "a\r\n%%x%%\r\nb": "a\r\nb",
+            # in code it is text
+            "`%%x%%` b": "`%%x%%` b", "``a ` %%x%%`` %%y%%": "``a ` %%x%%`` ", "```\n%%x%%\n```\n%%y%%\nz": "```\n%%x%%\n```\nz",
+            "~~~mermaid\n%%{init: {}}%%\n%% note\n~~~\na": "~~~mermaid\n%%{init: {}}%%\n%% note\n~~~\na",
+            "- a\n\n    ```\n    %%x%%\n    ```\n": "- a\n\n    ```\n    %%x%%\n    ```\n",
+            "a\n\n    %%x%%\n\n    %%y%%\n\nb": "a\n\n    %%x%%\n\n    %%y%%\n\nb", "````\n```\n%%x%%\n```\n````": "````\n```\n%%x%%\n```\n````",
+            # but what only looks like code isn't
+            "```\n%%x%%": "```\n", "a ` b %%x%%\n\n` c": "a ` b \n\n` c", "\\`%%x%%`": "\\``", "- a ` b\n- %%x%% ` c": "- a ` b\n- ` c",
+            "- a\n\n    b %%x%%": "- a\n\n    b ",
+            # code in a comment is part of the comment
+            "%% `a %% b`": " b`", "%%\n```\nx\n%%\n\n```\n%%y%%\n```": "\n```\n%%y%%\n```", "<!-- 5%% --> a %%x%%": "<!-- 5%% --> a "}
+        for text, want in cases.items():
+            with self.subTest(text):
+                self.assertEqual(vaultkit.visible(text), want)
+
+    def test_pages_descriptions_and_backlinks(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            with open(os.path.join(tmp, "personal", "Hidden.md"), "w") as f:
+                f.write("---\ntitle: Hidden\n---\n%% [[Widget]] is private %%\n\nThe plain text %%but not this%% of the note, see [[router]].\n\n"
+                        "%%\nnor this\n\n- or this\n%%\n\n`%%this%%` is code.\n\n```\n%% and this\n```\n")
+            v = vaultkit.Vault(tmp, "personal")
+            v.index()
+            n = v.notes["Hidden.md"]
+            for kw in ({"mode": "garden"}, {"mode": "all"}, {"retro": True}):
+                html = v.render(n, "", **kw)
+                for word in ("private", "but not this", "nor this", "or this", "Widget"):
+                    self.assertNotIn(word, html)
+                self.assertIn("<code>%%this%%</code>", html)
+                self.assertIn("%% and this", html)
+            self.assertEqual(n.description, "The plain text of the note, see router.")
+            self.assertEqual(n.links, {"Systems/router.md"})
+            self.assertNotIn("Hidden.md", v.backlinks.get("Projects/Widget.md", ()))
+
+    def test_time_grows_with_the_text_and_no_faster(self):
+        for unit in ("%%", "%% a\n", "`", "``a` ", "```\n", "~~~a\n", "````\n```\n", "<!--", "\\`", "\n\n    a\n", "- a\n", "> "):
+            with self.subTest(unit):
+                self.assertLess(cpu(vaultkit.visible, unit * (200000 // len(unit))), 10)               # about 0.1 in fact
+
+
 class MigrationNamesTest(unittest.TestCase):
     """Legacy and current field names are both read (docs/frontmatter.md); the current ones win."""
 

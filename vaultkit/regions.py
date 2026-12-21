@@ -1,0 +1,154 @@
+"""Which parts of a note's Markdown are code, and which are Obsidian comments (v0.44).
+
+    code, hidden = regions(text)      [(start, end)] of each, in order
+    visible(text)                     the text without its %% comments %%
+
+Code is a fenced block (at any indentation, closed), a code span and an indented block outside a list. A comment is what
+stands between two %%, on one line or over many, and isn't code. As in Obsidian, the first %% after the opening one closes
+it. A %% that opens a line and is never closed hides the rest of the note; one in the middle of a line is just text (100%%).
+An <!-- HTML comment --> is neither: it is passed over whole.
+
+One pass, in time proportional to the text. Give it a note's body, without frontmatter.
+"""
+import bisect
+import re
+
+_TOKEN = re.compile(r"%%|<!--|^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?P<fence>`{3,}|~{3,})(?P<info>.*)$|`+", re.M)
+_CLOSE = re.compile(r"^[ \t>]*(`{3,}|~{3,})[ \t\r]*$", re.M)
+_TICKS = re.compile(r"`+")
+# where a code span can't go on: a blank line, or the start of a list item, a heading, a table row or a fence
+_BREAK = re.compile(r"\n(?=[ \t>]*(?:\r?(?:\n|\Z)|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|\||```|~~~))")
+_SLASHES = re.compile(r"\\+\Z")
+_ITEM = re.compile(r" {0,3}(?:[-*+]|\d+[.)])(?:[ \t]|$)")
+
+
+def _indented(text):
+    """[(start, end)] of the indented code blocks: lines four columns in, after a blank line, with no list before them
+    that they could belong to."""
+    if "    " not in text and "\t" not in text:
+        return []
+    out, at, blank, in_list, inside = [], 0, True, False, False
+    for line in text.split("\n"):
+        end = at + len(line)
+        if not line.strip():
+            blank = True
+        else:
+            deep = line.startswith(("    ", "\t"))
+            if deep and not in_list and (blank or inside):
+                if inside:
+                    out[-1] = (out[-1][0], end)
+                else:
+                    out.append((at, end))
+                inside = True
+            else:
+                inside = False
+                if not deep:
+                    in_list = bool(_ITEM.match(line)) or (in_list and not blank)
+            blank = False
+        at = end + 1
+    return out
+
+
+def regions(text):
+    """(code, hidden): see the module docstring."""
+    if "%%" not in text and "`" not in text and "~~~" not in text and "    " not in text and "\t" not in text:
+        return [], []
+    code, hidden = [], []
+    indented = _indented(text)
+    closers = [(m.start(), m.end(), m.group(1)) for m in _CLOSE.finditer(text)]
+    longest, best = [], {"`": 0, "~": 0}                    # the longest closing fence from each one on
+    for _, _, fence in reversed(closers):
+        best = {**best, fence[0]: max(best[fence[0]], len(fence))}
+        longest.append(best)
+    longest.reverse()
+    ticks = {}
+    for m in _TICKS.finditer(text):
+        ticks.setdefault(len(m.group()), []).append(m.start())
+    breaks = [m.start() for m in _BREAK.finditer(text)]
+    starts = [c[0] for c in closers]
+    html = True                                             # could an HTML comment still be closed?
+
+    def fenced(m):
+        """The end of the fenced block that opens at m, or None."""
+        fence = m.group("fence")
+        if fence[0] == "`" and "`" in m.group("info"):
+            return None
+        i = bisect.bisect_left(starts, m.end())
+        if i == len(closers) or longest[i][fence[0]] < len(fence):
+            return None
+        while closers[i][2][0] != fence[0] or len(closers[i][2]) < len(fence):
+            i += 1
+        return closers[i][1]
+
+    def span(at, size):
+        """The end of the code span opened by the `size` backticks at `at`, or None."""
+        same = ticks.get(size, [])
+        i = bisect.bisect_left(same, at + size)
+        b = bisect.bisect_left(breaks, at)
+        stop = breaks[b] if b < len(breaks) else len(text)
+        return same[i] + size if i < len(same) and same[i] < stop else None
+
+    pos, block, m = 0, 0, _TOKEN.search(text)
+    while True:
+        while block < len(indented) and indented[block][0] < pos:
+            block += 1                                      # inside a comment or a fenced block
+        if m and m.start() < pos:
+            m = _TOKEN.search(text, pos)
+        if block < len(indented) and (not m or m.start() >= indented[block][0]):
+            code.append(indented[block])
+            pos = indented[block][1]
+            continue
+        if not m:
+            return code, hidden
+        at, token = m.start(), m.group()
+        if token == "%%":
+            end = text.find("%%", at + 2)
+            if end >= 0:
+                hidden.append((at, end + 2))
+                pos = end + 2
+            elif not text[text.rfind("\n", 0, at) + 1:at].strip(" \t>"):
+                hidden.append((at, len(text)))
+                pos = len(text)
+            else:
+                pos = at + 2
+            continue
+        if token == "<!--":
+            end = text.find("-->", at + 4) if html else -1
+            html = end >= 0
+            pos = end + 3 if html else at + 4
+            continue
+        if m.group("fence"):
+            end = fenced(m)
+            if end is not None:
+                code.append((at, end))
+                pos = end
+                continue
+            at = m.start("fence")
+            if text[at] == "~":
+                pos = at + len(m.group("fence"))
+                continue
+        size = len(_TICKS.match(text, at).group())
+        slashes = _SLASHES.search(text, max(pos, at - 64), at)
+        if slashes and len(slashes.group()) % 2:            # \` is a backtick, not the start of a code span
+            at, size = at + 1, size - 1
+        end = span(at, size) if size else None
+        if end is not None:
+            code.append((at, end))
+        pos = end if end is not None else at + size
+
+
+def visible(text):
+    """text without its Obsidian comments. A comment with nothing else on its lines takes the lines with it."""
+    hidden = regions(text)[1] if "%%" in text else []
+    out, at = [], 0
+    for start, end in hidden:
+        head = text.rfind("\n", 0, start) + 1
+        tail = text.find("\n", end)
+        tail = len(text) if tail < 0 else tail
+        if head >= at and not text[head:start].strip() and not text[end:tail].strip():
+            start, end = head, min(tail + 1, len(text))
+        elif text[start - 1:start] == " " and text[end:end + 1] == " ":
+            end += 1                                        # a %%x%% b: one space, not two
+        out.append(text[at:start])
+        at = end
+    return "".join(out) + text[at:]
