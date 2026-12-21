@@ -434,6 +434,48 @@ class NoteClassesAndRemoteImagesTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             clean("x", remote_images="maybe")
 
+    def test_an_address_is_read_as_a_browser_reads_it(self):
+        from vaultkit.sanitize import clean, safe_url
+        far = "https://far.example/x.png"
+        for src in (far, "https:/far.example/x.png", "https:far.example/x.png", "https:\\\\far.example/x.png", "https:///far.example/x.png",
+                    "ht\ntps://far.example/x.png"):
+            out = clean('<img src="%s">' % src, remote_images="click")
+            self.assertIn('data-src="%s"' % far, out, src)
+            self.assertNotIn("<img", out)
+            self.assertEqual(safe_url(src), far)
+        for src in ("//far.example/x.png", "/\\far.example/x.png", "\\\\far.example/x.png", "\\/far.example/x.png", " /\t/far.example/x.png"):
+            self.assertIsNone(safe_url(src), src)
+            self.assertIsNone(safe_url(src, base="https://kura.example/"), src)
+            self.assertEqual(clean('<img src="%s">' % src, remote_images="click"), "<img>")
+        for kept in ("/a/x.png", "x.png", "HTTPS://far.example/a//b", "mailto:a@b.example", "#a"):
+            self.assertEqual(safe_url(kept), kept)
+
+    def test_the_first_of_two_attributes_counts(self):
+        from vaultkit.sanitize import clean
+        out = clean('<img src="https://far.example/x.png" src="/a/x.png" alt="one" alt="two">', remote_images="click")
+        self.assertIn('data-src="https://far.example/x.png" data-alt="one"', out)
+        self.assertEqual(clean('<a href="/one" href="/two">x</a>'), '<a href="/one">x</a>')
+
+    def test_a_diagram_that_could_fetch_shows_its_source(self):
+        fence = "```mermaid\n%s\n```\n"
+        for source in ('graph TD\n A["one<br/>two"]-->B\n click A href "https://example.com/a"\n style A fill:#f9f',
+                       "classDiagram\n class A\n <<interface>> A\n A <|-- B\n A : data", "sequenceDiagram\n A->>B: the image, the src and a url",
+                       'graph TD\n A["<b>img</b> &amp; #35;1"]-->B'):
+            out = self.render(fence % source, remote_images="click")
+            self.assertIn('<code class="language-mermaid">', out, source)
+            self.assertEqual(out, self.render(fence % source))
+        for source in ('graph TD\n A["<img src=\'https://far.example/1.png\'>"]', "graph TD\n A@{ img: \"https://far.example/1.png\" }",
+                       '%%{init: {"themeCSS": "* {}"}}%%\ngraph TD\n A-->B', "graph TD\n A\n style A fill:url(https://far.example/1.png)",
+                       'graph TD\n A["#60;img src=x#62;"]', '%%{init: {"\\u0074hemeCSS": "* {}"}}%%\ngraph TD\n A', "graph TD\n A[x]" + " " * 50000,
+                       'graph TD\n A["<p style=\'color:red\'>x</p>"]', 'C4Context\n Person(a, "A", "d", "https://far.example/1.png")'):
+            out = self.render(fence % source, remote_images="click")
+            self.assertNotIn("language-mermaid", out, source[:60])
+            self.assertIn("<pre><code>", out)
+            self.assertIn('<code class="language-mermaid">', self.render(fence % source))          # an API answer is as before
+        raw = '<pre><code class="language-mermaid task">A["&lt;img src=x&gt;"]</code></pre>\n\n<pre><code class="language-mermaid">A--&gt;B</code></pre>'
+        out = self.render(raw, remote_images="click")
+        self.assertEqual((out.count("<code>"), out.count('<code class="language-mermaid">')), (1, 1))
+
     def test_the_page_script_and_style_exist(self):
         js = open(os.path.join(ROOT, "ui", "machiya.js"), encoding="utf-8").read()
         css = open(os.path.join(ROOT, "ui", "machiya.css"), encoding="utf-8").read()
