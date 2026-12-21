@@ -755,6 +755,109 @@ class YamlBombTest(unittest.TestCase):
         self.assertIsNone(vaultkit.note_front(big))
 
 
+class BadFrontmatterTest(unittest.TestCase):
+    """v0.44: PyYAML raises more than YAMLError for a value it can't build. note_front says None for all of them, and
+    one bad note never stops the vault from being read or indexed."""
+
+    BAD = {"a day that doesn't exist": "created: 2024-02-30", "a month that doesn't exist": "created: 2026-13-45",
+           "an hour that doesn't exist": "at: 2024-01-01 25:00:00", "a time zone that doesn't exist":
+           "at: 2024-01-01 00:00:00+99:00", "a hex number without digits": "x: 0x_", "a binary one": "x: 0b_",
+           "a word tagged as a number": "x: !!int abc", "as a float": "x: !!float abc", "as a time": "x: !!timestamp abc",
+           "as a boolean": "x: !!bool abc", "a very long number": "n: " + "9" * 5000,
+           "a very long hex title": "title: 0x" + "f" * 5000, "a number past the limit": "n: %d" % (1 << 1024),
+           "half a surrogate pair": 'title: "x\\ud800"', "the same in a key": '"\\ud800": x',
+           "the same in a tag": 'tags: [a, "\\udfff"]', "nested lists": "x: " + "[" * 1000 + "]" * 1000,
+           "many more": "x: " + "[" * 20000, "nested maps": "x: " + "{a: " * 40 + "1" + "}" * 40,
+           "nested block lists": "x:\n" + "- " * 500 + "a"}
+
+    def each_loader(self):
+        from unittest import mock
+        from vaultkit import front
+        yield "default"
+        with mock.patch.object(front, "_C", False):
+            yield "python"
+
+    def test_note_front_is_none(self):
+        for loader in self.each_loader():
+            for what, text in self.BAD.items():
+                with self.subTest(what, loader=loader):
+                    self.assertIsNone(vaultkit.note_front("---\n%s\n---\nhi\n" % text))
+                    self.assertTrue(vaultkit.front.broken_front("---\n%s\n---\nhi\n" % text))
+
+    def test_good_values_are_as_before(self):
+        import datetime
+        good = {"d: 2024-02-29": datetime.date(2024, 2, 29), "d: 2024-01-01 23:00:00": datetime.datetime(2024, 1, 1, 23),
+                "d: %d" % (1 << 1000): 1 << 1000, "d: 1:30": 90,
+                'd: "\\U0001F3EE 町家"': "\U0001F3EE 町家", "d: [[A]]": [["A"]],
+                "d: " + "[" * 20 + "]" * 20: eval("[" * 20 + "]" * 20)}
+        for loader in self.each_loader():
+            for text, want in good.items():
+                with self.subTest(text[:40], loader=loader):
+                    self.assertEqual(vaultkit.note_front("---\n%s\n---\n" % text), {"d": want})
+
+    def test_what_is_not_frontmatter_is_not_broken(self):
+        for text in ("no block", "---\n\n---\nempty\n", "---\njust words\n---\n", "---\ntitle: A\n---\n"):
+            self.assertFalse(vaultkit.front.broken_front(text), text)
+
+    def index(self, v):
+        import contextlib
+        import io
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            v.index()
+        return out.getvalue()
+
+    def test_the_rest_of_the_vault_is_indexed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            good = vaultkit.Vault(tmp, "personal")
+            good.index()
+            self.assertEqual(good.skipped, {})
+            for i, text in enumerate(self.BAD.values()):
+                with open(os.path.join(tmp, "personal", "Bad %02d.md" % i), "w") as f:
+                    f.write("---\n%s\n---\nSee [[Widget]].\n" % text)
+            v = vaultkit.Vault(tmp, "personal")
+            log = self.index(v)
+            self.assertEqual(set(v.notes) - set(good.notes), {"Bad %02d.md" % i for i in range(len(self.BAD))})
+            self.assertEqual([r for r in v.notes if not r.startswith("Bad")], list(good.notes))
+            self.assertEqual(v.notes["Bad 11.md"].title, "Bad 11")            # a note without frontmatter, as before
+            self.assertIn("Bad 11.md", v.backlinks["Projects/Widget.md"])
+            self.assertEqual(set(v.skipped), {"Bad %02d.md" % i for i in range(len(self.BAD))})
+            self.assertEqual(log.count("vault: Bad 03.md: its frontmatter can't be read"), 1)
+            v.revision = "2"
+            self.assertEqual(self.index(v), "")                              # said once, still listed
+            self.assertEqual(len(v.skipped), len(self.BAD))
+            for i in range(len(self.BAD)):
+                os.unlink(os.path.join(tmp, "personal", "Bad %02d.md" % i))
+            v.revision = "3"
+            v.index()
+            self.assertEqual(v.skipped, {})
+
+    def test_a_note_that_fails_any_other_way_is_left_out(self):
+        from unittest import mock
+        from vaultkit import notes, vault
+        with tempfile.TemporaryDirectory() as tmp:
+            make_repo(tmp)
+            real_note, real_front = vault.Note, notes.note_front
+
+            def note(rel, fm, text):
+                if rel == "Loose.md":
+                    raise KeyError("made up")
+                return real_note(rel, fm, text)
+
+            def front(text):
+                if "machine/router" in text:
+                    raise RecursionError("made up")
+                return real_front(text)
+            v = vaultkit.Vault(tmp, "personal")
+            with mock.patch.object(vault, "Note", note), mock.patch.object(notes, "note_front", front):
+                log = self.index(v)
+            self.assertEqual(sorted(v.notes), ["Projects/Widget.md", "Repos/widget.git.md"])
+            self.assertEqual(v.skipped, {"Loose.md": "left out: it can't be indexed (KeyError)",
+                                         "Systems/router.md": "left out: it can't be read (RecursionError)"})
+            self.assertEqual(sorted(log.splitlines()), ["vault: %s: %s" % x for x in sorted(v.skipped.items())])
+
+
 class FastYamlTest(unittest.TestCase):
     """v0.28: frontmatter goes through LibYAML (PyYAML's C parser) when it's there, with the alias guard on the composed
     node graph; the result must be exactly what the pure-Python loader gives."""

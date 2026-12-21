@@ -19,6 +19,10 @@ PHONE_CONFLICT = " (phone conflict "
 # v0.22 (LEAD-4): frontmatter bigger than this isn't parsed (the note reads as having none), and YAML aliases are
 # refused, so a 450-byte "billion laughs" can't make a room build a 5 GB title.
 MAX_FRONT = 64 * 1024
+# v0.44: what else frontmatter may not hold, because a page, a copy or a JSON answer of it would fail later: nesting
+# deeper than this, and a whole number longer than this many bits (Python refuses to print one of 4,300 digits).
+MAX_NESTING = 32
+MAX_INT_BITS = 1024
 
 
 class _NoAliases(yaml.SafeLoader):
@@ -77,12 +81,76 @@ def _load_py(text):
         loader.dispose()
 
 
+_MAYBE_DEEP = re.compile(r"^[ \t?:-]{%d}" % MAX_NESTING, re.M)
+
+
+def _nesting(text):
+    """v0.44: YAMLError when the document is nested deeper than MAX_NESTING, before anything is built from it: both
+    loaders build nested values by recursion. The parser's events are read one by one instead. Only a document that
+    could be that deep (enough brackets, or a line indented far enough) is looked at."""
+    if text.count("[") + text.count("{") <= MAX_NESTING and not _MAYBE_DEEP.search(text):
+        return
+    for loader in ([yaml.CSafeLoader] if _C else []) + [yaml.SafeLoader]:
+        depth = 0
+        try:
+            for event in yaml.parse(text, Loader=loader):
+                if isinstance(event, yaml.CollectionStartEvent):
+                    depth += 1
+                    if depth > MAX_NESTING:
+                        raise NestingError("frontmatter is nested deeper than %d levels" % MAX_NESTING)
+                elif isinstance(event, yaml.CollectionEndEvent):
+                    depth -= 1
+            return
+        except NestingError:
+            raise
+        except yaml.YAMLError:
+            continue                                        # LibYAML refused it; the Python loader may not
+
+
+class NestingError(yaml.YAMLError):
+    """The frontmatter is nested deeper than MAX_NESTING (v0.44)."""
+
+
+def _check(value):
+    """v0.44: value back, or YAMLError when it couldn't be used safely: a whole number over MAX_INT_BITS, or text with
+    half a surrogate pair in it (an escape like "\\ud800"), which can't be written as UTF-8."""
+    stack = [value]
+    while stack:
+        v = stack.pop()
+        if isinstance(v, str):
+            if not v.isascii():
+                try:
+                    v.encode("utf-8")
+                except UnicodeEncodeError:
+                    raise yaml.YAMLError("frontmatter has text that isn't valid Unicode") from None
+        elif isinstance(v, (dict, list, tuple, set)):
+            stack.extend(v)
+            if isinstance(v, dict):
+                stack.extend(v.values())
+        elif isinstance(v, int) and v.bit_length() > MAX_INT_BITS:
+            raise yaml.YAMLError("frontmatter has a number that is too large")
+    return value
+
+
 def load_yaml(text):
     """yaml.safe_load without aliases and at most MAX_FRONT characters (v0.22); YAMLError otherwise. v0.28: through
     LibYAML when PyYAML has it; anything LibYAML refuses (other than an alias) is read by the pure-Python loader as
-    before, so a note that loaded before still loads, the same."""
+    before, so a note that loaded before still loads, the same.
+
+    v0.44: YAMLError is the only error it raises. PyYAML lets others through for a value it can't build (a date like
+    2024-02-30, `!!int abc`, very deep nesting); they, and what _check refuses, are a YAMLError too."""
     if len(text) > MAX_FRONT:
         raise yaml.YAMLError("frontmatter is larger than %d bytes" % MAX_FRONT)
+    try:
+        _nesting(text)
+        return _check(_load(text))
+    except yaml.YAMLError:
+        raise
+    except Exception as x:                                  # ValueError, KeyError, AttributeError, RecursionError, ...
+        raise yaml.YAMLError("frontmatter has a value that can't be read (%s)" % type(x).__name__) from None
+
+
+def _load(text):
     if _C:
         try:
             return _load_c(text)
@@ -111,8 +179,8 @@ def _unlink(value):
 
 
 def note_front(text):
-    """The frontmatter dict, or None when there is none or it doesn't parse (v0.22: or uses YAML aliases, or is bigger
-    than MAX_FRONT)."""
+    """The frontmatter dict, or None when there is none or it can't be used: it doesn't parse, uses YAML aliases or is
+    bigger than MAX_FRONT (v0.22), or holds a value load_yaml refuses (v0.44). It never raises for a note's text."""
     m = FRONT_RE.match(text)
     if not m:
         return None
@@ -121,6 +189,19 @@ def note_front(text):
     except yaml.YAMLError:
         return None
     return fm if isinstance(fm, dict) else None
+
+
+def broken_front(text):
+    """v0.44: does the note have a frontmatter block that load_yaml refuses? (note_front says None for that and for no
+    block at all; a block that is empty or plain text isn't broken, it just isn't frontmatter.)"""
+    m = FRONT_RE.match(text)
+    if not m:
+        return False
+    try:
+        load_yaml(m.group(1))
+    except yaml.YAMLError:
+        return True
+    return False
 
 
 def tags_of(fm):

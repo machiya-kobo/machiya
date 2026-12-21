@@ -21,7 +21,7 @@ from urllib.parse import quote
 import markdown
 
 from .git import Git
-from .notes import FRONT_RE, LINK_RE, Note, e, read_notes, safe_path
+from .notes import FRONT_RE, LINK_RE, Note, e, read_notes, safe_path, shown
 from .sanitize import clean
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
@@ -60,6 +60,9 @@ def resolve_in(by_name, target):
 
 
 class Vault:
+    skipped = {}                    # v0.44: {path: reason} of the notes the last index() couldn't use, for a status page
+    _unread = _logged = {}
+
     def __init__(self, repo, subdir="", git=None):
         self.repo, self.subdir = repo, subdir
         self.root = os.path.join(repo, subdir) if subdir else repo
@@ -73,21 +76,32 @@ class Vault:
         return self.revision
 
     def source(self):
-        return read_notes(self.root)
+        """[(rel, frontmatter, text)]. An override that builds on this one keeps `skipped` working; one that reads the
+        notes itself reports only what index() skips."""
+        self._unread = unread = {}
+        return read_notes(self.root, unread)
 
     # -- index ---------------------------------------------------------
 
     def index(self):
         """v0.28: the new index is built aside (notes, names, images, links, backlinks, dates) and then put in place
-        together, so a reader in another thread never sees notes without their links or a half-filled backlink map."""
+        together, so a reader in another thread never sees notes without their links or a half-filled backlink map.
+
+        v0.44: a note that can't be indexed is left out, logged by path (once) and listed in `skipped`, with the ones
+        read_notes reports; the rest of the vault is indexed."""
         key = self.key()
         if key == self._key:
             return
-        notes, by_name, assets = {}, {}, {}
+        notes, by_name, assets, targets, failed = {}, {}, {}, {}, {}
         for rel, fm, text in self.source():
             if os.path.basename(rel) in IGNORED:
                 continue
-            n = Note(rel, fm, text)
+            try:
+                n = Note(rel, fm, text)
+                targets[rel] = [m.group(1) for m in LINK_RE.finditer(text)]
+            except Exception as x:
+                failed[shown(rel)] = "left out: it can't be indexed (%s)" % type(x).__name__
+                continue
             notes[rel] = n
             base = os.path.splitext(os.path.basename(rel))[0].lower()
             by_name.setdefault(base, rel)
@@ -98,19 +112,24 @@ class Vault:
                 if name.lower().endswith(IMAGE_EXT) and not os.path.islink(os.path.join(dirpath, name)):   # v0.22
                     assets.setdefault(name, os.path.relpath(os.path.join(dirpath, name), self.root))
         for n in notes.values():
-            for m in LINK_RE.finditer(n.text):
-                target = resolve_in(by_name, m.group(1))
+            for name in targets[n.rel]:
+                target = resolve_in(by_name, name)
                 if target and target != n.rel:
                     n.links.add(target)
         backlinks = {}
         for n in notes.values():
             for t in n.links:
                 backlinks.setdefault(t, set()).add(n.rel)
+        for rel, why in failed.items():
+            if self._logged.get(rel) != why:
+                print("vault: %s: %s" % (rel, why), flush=True)
+        self._logged = failed
         self._walk_times = {}
         tended = self.tended_dates()
         tended_at = self._walk_times
         self.notes, self.by_name, self.assets, self.backlinks = notes, by_name, assets, backlinks
         self.tended, self.tended_at = tended, tended_at
+        self.skipped = {**self._unread, **failed}
         self._key = key
 
     def resolve(self, target):

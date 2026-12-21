@@ -7,7 +7,7 @@ import re
 import stat
 import time
 
-from .front import FRONT_RE, PHONE_CONFLICT, _str, note_front, tags_of
+from .front import FRONT_RE, PHONE_CONFLICT, _str, broken_front, note_front, tags_of
 
 STAGES = [("evergreen", "Evergreen", "green"), ("budding", "Budding", "teal"), ("seedling", "Seedling", "yellow")]
 STAGE_MARK = {"evergreen": "[E]", "budding": "[B]", "seedling": "[S]"}
@@ -22,14 +22,27 @@ def e(text):
     return html.escape(str(text or ""), quote=True)
 
 
-def read_notes(root):
+def shown(rel):
+    """A path as text any log or JSON answer takes (v0.44): bytes that aren't UTF-8 are written \\xNN."""
+    return os.fsencode(rel).decode("utf-8", "backslashreplace")
+
+
+UNREADABLE_FRONT = "its frontmatter can't be read; shown without it"
+
+
+def read_notes(root, skipped=None):
     """(rel, frontmatter, text) for every .md under root: dot directories and Templates/ skipped, sync-tool conflict copies left out, frontmatter {} when missing. os.walk order, unsorted: the first note seen wins a
     wikilink name (Vault.by_name), so callers must not reorder it.
 
     Symlinks are never followed (v0.22, KURA-2): a symlinked note is skipped (os.walk already doesn't descend into a
     symlinked folder), and the file is opened with O_NOFOLLOW, so a committed `x.md -> /proc/self/environ` reads
-    nothing."""
+    nothing.
+
+    One bad note never stops the rest (v0.44): a note whose frontmatter block can't be used is returned with {} (as
+    before) and a note that fails altogether is left out. Both are logged by path, once for as long as the reason stands,
+    and put in `skipped` ({path: reason}) when the caller passes a dict, for its status."""
     out, was, now = [], _READ.get(os.path.abspath(root), {}), {}
+    skipped = {} if skipped is None else skipped
     racy_after = time.time_ns() - RACY_NS
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS]
@@ -43,23 +56,39 @@ def read_notes(root):
                 if not stat.S_ISREG(st.st_mode):        # a symlink or not a file: read_file would refuse it too
                     continue
                 key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                rel = os.path.relpath(full, root)
                 hit = was.get(full)
                 if hit and hit[0] == key:
-                    fm, text = hit[1], hit[2]
+                    fm, text, why = hit[1:]
                 else:
-                    text = read_file(full)
-                    if text is None:
-                        continue
-                    fm = note_front(text) or {}
+                    fm, text, why = _read_note(full)
+                    if why and not (hit and hit[3] == why):
+                        print("vault: %s: %s" % (shown(rel), why), flush=True)
                 # a file changed this close to now could change again within the same timestamp tick, unseen: read
                 # it again next time (git's "racy" rule)
-                now[full] = (None if max(st.st_mtime_ns, st.st_ctime_ns) >= racy_after else key, fm, text)
-                out.append((os.path.relpath(full, root), copy.deepcopy(fm), text))
+                racy = max(st.st_mtime_ns, st.st_ctime_ns) >= racy_after
+                now[full] = (None if racy or text is None else key, fm, text, why)
+                if why:
+                    skipped[shown(rel)] = why
+                if text is not None:
+                    out.append((rel, copy.deepcopy(fm), text))
     _READ[os.path.abspath(root)] = now
     return out
 
 
-# v0.28: what read_notes last read under each root, by file: (stat key, frontmatter, text). A file whose device, inode,
+def _read_note(full):
+    """(frontmatter, text, why): why is "" for a good note; text is None for one to leave out."""
+    try:
+        text = read_file(full)
+        if text is None:
+            return {}, None, "left out: the file can't be opened"
+        fm = note_front(text)
+        return fm or {}, text, UNREADABLE_FRONT if fm is None and broken_front(text) else ""
+    except Exception as x:
+        return {}, None, "left out: it can't be read (%s)" % type(x).__name__
+
+
+# v0.28: what read_notes last read under each root, by file: (stat key, frontmatter, text, why). A file whose device, inode,
 # size, modification and change times are all unchanged isn't read or parsed again (the change time can't be set back
 # by a tool that keeps the modification time). Each call replaces its root's entry, so a deleted note drops out.
 # File timestamps come from a coarse clock (a few milliseconds a tick), so a file changed within RACY_NS of a read
