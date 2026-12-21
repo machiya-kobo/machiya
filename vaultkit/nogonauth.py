@@ -253,7 +253,8 @@ class Result:
         is in `cookies`, and respond() always answers 302.
     signin: the helper's sign-in address for this page (for the API's 401 JSON and the "Sign in" link).
     banner: show the fallback banner (BANNER_TEXT).
-    actor: for the log: nogon:<u>, app:<u>, token:<u> or fallback:<login>.
+    actor: for the log: nogon:<u>, app:<u>, token:<u> or fallback:<login>. v0.44: principal.label is the token's own
+        name, when the helper's answer has it, and principal.at_browser says whether a person signed in at a browser.
     prefs: the account's shared preferences ({"theme", "palette", "text_size", "apps_hidden"}, as the helper's check
         said, up to 30 s old), for a first render without cookies (shell.prefs(cookies, account=result.prefs)); {}
         when there is no account (the fallback, Tailscale only) or the helper didn't say."""
@@ -520,7 +521,7 @@ class NogonAuth:
     # -- asking the helper
 
     def check(self, kind, value):
-        """-> ("ok", username, user_id, shared prefs) | ("out",) | ("off",) | ("down",), cached."""
+        """-> ("ok", username, user_id, shared prefs, a token's label) | ("out",) | ("off",) | ("down",), cached."""
         key = self._key(kind, value)
         hit = self._cached(key)
         if hit is not None:
@@ -539,7 +540,8 @@ class NogonAuth:
         wrong_room = kind == "room" and isinstance(data, dict) and data.get("room") not in self.audiences
         if status == 200 and isinstance(data, dict) and isinstance(data.get("username"), str) and data["username"] \
                 and not wrong_room:
-            outcome, ttl = ("ok", data["username"], data.get("user_id"), vprefs.shared_only(data.get("prefs"))), TTL_OK
+            outcome, ttl = ("ok", data["username"], data.get("user_id"), vprefs.shared_only(data.get("prefs")),
+                            data.get("label", "") if kind in ("token", "rtoken") else ""), TTL_OK
         elif status in (400, 401, 403) or (status == 200 and wrong_room):
             reason = data.get("reason") if isinstance(data, dict) else None
             outcome, ttl = ("out", "wrong-room" if wrong_room else reason if reason in REFUSED_TEXT else ""), TTL_OUT
@@ -603,7 +605,8 @@ class NogonAuth:
             cookies = [self.host_cookie(self.try_cookie, "", 0)] if guard_set else []
             if username not in self.users:
                 return Result(None, 403, NOT_ALLOWED, cookies, actor="%s:%s" % (via, username))
-            p = Principal(username, "person", owner=True, via=via, uid=self.uid_for(username))
+            p = Principal(username, "person", owner=True, via=via, uid=self.uid_for(username),
+                          label=outcome[4] if len(outcome) > 4 else "")
             return Result(p, 200, OK, cookies, actor="%s:%s" % (via, username),
                           prefs=outcome[3] if len(outcome) > 3 else None)
         if outcome[0] == "out":
@@ -906,7 +909,7 @@ class TokenGate:
                 status, data = None, None
             if status == 200 and isinstance(data, dict) and isinstance(data.get("username"), str) \
                     and data["username"] and data.get("kind") == "token":
-                outcome, ttl = ("ok", data["username"]), TTL_OK
+                outcome, ttl = ("ok", data["username"], data.get("label", "")), TTL_OK
             elif status in (400, 401, 403) or status == 200:
                 outcome, ttl = ("out", data.get("reason", "") if isinstance(data, dict) else ""), TTL_OUT
             else:
@@ -918,7 +921,8 @@ class TokenGate:
         if outcome[0] == "ok":
             if outcome[1] not in self.users:
                 return Result(None, 403, NOT_ALLOWED, actor="token:" + outcome[1])
-            return Result(Principal(outcome[1], "person", owner=True, via="token"), 200, OK, actor="token:" + outcome[1])
+            return Result(Principal(outcome[1], "person", owner=True, via="token", label=outcome[2]), 200, OK,
+                          actor="token:" + outcome[1])
         if outcome[0] == "out":
             return Result(None, 401, SIGNED_OUT, actor="token:-", error=outcome[1] if outcome[1] in REFUSED_TEXT else "")
         return Result(None, 503, UNAVAILABLE, actor="token:-")

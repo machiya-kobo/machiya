@@ -265,16 +265,33 @@ def peer_trusted(address, proxies):
 
 # -- the file --------------------------------------------------------------------------------------------------------
 
-class Principal:
-    """Who is calling: a name, a kind, and what they may do. `via` says how it was proven (for logs only)."""
+def clean_label(value):
+    """A token's label for a log line: one line of at most 80 printable characters. "" for anything but a string."""
+    return "".join(c for c in value if c.isprintable()).strip()[:80] if isinstance(value, str) else ""
 
-    def __init__(self, name, kind, owner=False, grants=None, limits=None, via="", uid="", tailscale=()):
+
+BROWSER_VIA = ("nogon", "fallback", "tailscale")
+
+
+class Principal:
+    """Who is calling: a name, a kind, and what they may do. `via` says how it was proven. `label` (v0.44) is the name
+    its owner gave the token, "" for anything else or when it isn't known: for logs, never for a decision."""
+
+    def __init__(self, name, kind, owner=False, grants=None, limits=None, via="", uid="", tailscale=(), label=""):
         self.name, self.kind, self.owner = name, kind, owner
         self.uid = uid or name          # the file's id (a person's is random): what rooms key stored data on
         self.grants = grants or {}      # {room: {"actions": set, "vaults": tuple|None}}
         self.limits = dict(limits or {})
         self.via = via
         self.tailscale = tuple(tailscale)   # the file's Tailscale logins (finds preferences stored before the file)
+        self.label = clean_label(label)
+
+    @property
+    def at_browser(self):
+        """Did a person sign in at a browser (v0.44), rather than a program with a token or an app with its session? For
+        an action only a person should take. It says how they signed in, not what they may do (`owner`, can()); and a
+        program that runs on a device signed in to the tailnet looks like the person there."""
+        return self.kind == "person" and self.via in BROWSER_VIA
 
     def can(self, room, action):
         if self.owner:
@@ -292,7 +309,8 @@ class Principal:
         return grant["vaults"] if grant["vaults"] is not None else DEFAULT_VAULTS
 
     def with_via(self, via):
-        return Principal(self.name, self.kind, self.owner, self.grants, self.limits, via, self.uid, self.tailscale)
+        return Principal(self.name, self.kind, self.owner, self.grants, self.limits, via, self.uid, self.tailscale,
+                         self.label)
 
     def __repr__(self):
         return "Principal(%s, %s%s)" % (self.name, self.kind, ", owner" if self.owner else "")

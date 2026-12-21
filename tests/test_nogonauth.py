@@ -318,6 +318,31 @@ class ResolveTest(unittest.TestCase):
         self.assertEqual(h.calls[-1][2]["X-Access-Token"], "htok")
         self.assertEqual(a.resolve(Headers(("Authorization", "Bearer htok"))).actor, "token:owner")
 
+    def test_a_tokens_label_and_a_person_at_a_browser(self):
+        """v0.44: which token it was, for the log, and whether a person signed in at a browser. Neither changes owner."""
+        a, h, _ = make()
+        h.ok(SID)
+        h.answers[("/v1/check", RTOK)] = (200, json.dumps({"username": "owner", "kind": "token", "label": "pm on\nthe laptop"}).encode())
+        r = a.resolve(Headers(("Authorization", "Bearer " + RTOK)), is_page=False)
+        self.assertEqual((r.actor, r.principal.label, r.principal.at_browser, r.principal.owner),
+                         ("token:owner", "pm onthe laptop", False, True))
+        self.assertEqual(a.resolve(Headers(("Authorization", "Bearer " + RTOK)), is_page=False).principal.label, "pm onthe laptop")
+        r = a.resolve(self.cookie())
+        self.assertEqual((r.principal.via, r.principal.label, r.principal.at_browser), ("nogon", "", True))
+        r = a.resolve(Headers(("Authorization", "Bearer " + SID)))
+        self.assertEqual((r.principal.via, r.principal.at_browser, r.principal.owner), ("app", False, True))
+        from vaultkit.identity import Principal
+        for via, want in (("nogon", True), ("fallback", True), ("tailscale", True), ("app", False), ("token", False), ("token:ab", False),
+                          ("device:x", False), ("tailscale-tag", False), ("open", False), ("", False)):
+            self.assertIs(Principal("a", "person", via=via).at_browser, want, via)
+        self.assertFalse(Principal("a", "service", via="tailscale").at_browser)
+        self.assertEqual(Principal("a", "person", label="pm").with_via("token").label, "pm")
+        for label in (None, 7, ["x"], {"a": 1}, "x" * 500):
+            a, h, _ = make()
+            h.answers[("/v1/check", RTOK)] = (200, json.dumps({"username": "owner", "kind": "token", "label": label}).encode())
+            got = a.resolve(Headers(("Authorization", "Bearer " + RTOK)), is_page=False).principal.label
+            self.assertEqual(got, "x" * 80 if isinstance(label, str) else "")
+
     def test_cache_30s_when_signed_in(self):
         a, h, clock = make()
         h.ok(SID)
@@ -804,6 +829,7 @@ class TokenGateTest(unittest.TestCase):
         h.answers[("/v1/check", RTOK)] = (200, b'{"username": "owner", "kind": "token"}')
         r = g.resolve(Headers(("Authorization", "Bearer " + RTOK)))
         self.assertEqual((r.status, r.principal.name, r.principal.via, r.actor), (200, "owner", "token", "token:owner"))
+        self.assertEqual((r.principal.label, r.principal.at_browser), ("", False))          # a helper that sends no label
         self.assertEqual(h.calls[-1][2]["X-Machiya-Room"], "https://mcp.example.ts.net")
         clock.t += 29
         g.resolve(Headers(("Authorization", "Bearer " + RTOK)))
