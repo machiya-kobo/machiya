@@ -1365,6 +1365,16 @@ class FrontmatterTest(unittest.TestCase):
             with self.assertRaises(vaultkit.EditError):
                 vaultkit.edit_front("---\na: 1\n---\n", {"publish": value})
 
+    def test_key_extent_for_an_app_that_edits_the_lines_itself(self):
+        from vaultkit.frontmatter import key_extent
+        lines = "title: x\ntags:\n- a\n\n- b\n# note\ns: |\n  one\n\n  two\n\"q\": 1\ntitle: y".split("\n")
+        self.assertEqual([key_extent(lines, k) for k in ("title", "tags", "s", "q", "gone", "a")],
+                         [(0, 1), (1, 5), (6, 10), (10, 11), None, None])
+        self.assertIsNone(key_extent([], "a"))
+        for bad in (["{a: 1}"], ["a: ["], ["- a"]):
+            with self.assertRaises(vaultkit.EditError):
+                key_extent(bad, "a")
+
     def test_any_edit_changes_its_own_key_only_or_is_refused(self):
         import random
         rnd = random.Random(5)

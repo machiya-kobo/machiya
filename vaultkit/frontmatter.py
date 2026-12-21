@@ -124,6 +124,15 @@ def _spans(lines):
     return out, column
 
 
+def key_extent(lines, key):
+    """(first line, line after the last) of a top-level key, where it first stands, or None: for an app that edits the
+    file's own lines. v0.44: found as edit_front finds it (_spans); EditError when the lines aren't keys to edit."""
+    try:
+        return next(((a, b) for k, a, b in _spans(lines)[0] if k == key and type(k) is type(key)), None)
+    except yaml.YAMLError:
+        raise EditError(422, "frontmatter can't be edited: invalid YAML, aliases or too large") from None
+
+
 def _set(lines, key, new, after_first=False):
     """lines with the top-level key replaced by the lines `new` (none: removed), where it first stood. A key that isn't
     there goes last, or after the first key."""
