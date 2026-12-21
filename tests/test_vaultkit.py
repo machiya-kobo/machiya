@@ -784,6 +784,15 @@ class MarkdownFloorTest(unittest.TestCase):
         for bad in ("3.7", "3.8.2", "3.10.2", "", None, "x"):
             self.assertFalse(markdown_ok(bad), bad)
 
+    def test_an_old_version_is_named_before_anything_is_imported_from_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            with open(os.path.join(tmp, "markdown.py"), "w") as f:
+                f.write("__version__ = '3.7'\n")
+            r = subprocess.run([sys.executable, "-c", "import sys; sys.path[:0] = sys.argv[1:]; import vaultkit", tmp, ROOT],
+                               capture_output=True, text=True, timeout=30)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("vaultkit needs Python-Markdown 3.11 or later, found 3.7", r.stderr)
+
     def test_unclosed_comments_render_within_bounds(self):
         script = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30)); "
                   "sys.path.insert(0, sys.argv[1]); import vaultkit; "

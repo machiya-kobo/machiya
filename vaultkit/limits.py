@@ -9,11 +9,30 @@ note uses a few percent of it.
 import re
 
 import markdown
-from markdown import inlinepatterns
-from markdown.blockprocessors import BlockProcessor
-from markdown.extensions import Extension
-from markdown.htmlparser import HTMLExtractor
-from markdown.preprocessors import Preprocessor
+
+# v0.22: the oldest Python-Markdown vaultkit runs with. 3.7 to 3.10 on Python 3.13 run out of memory on a note with two
+# unclosed `<!--` in separate paragraphs (their HTML-block preprocessor and the newer html.parser): one note takes a
+# room down. 3.11 renders it in milliseconds.
+MIN_MARKDOWN = (3, 11)
+
+
+def markdown_ok(version):
+    """Is this Python-Markdown version string at least MIN_MARKDOWN?"""
+    parts = re.findall(r"\d+", str(version or ""))[:2]
+    return len(parts) == 2 and tuple(int(p) for p in parts) >= MIN_MARKDOWN
+
+
+# Before the imports below, which an older version may not have: the message says what to do, an import error doesn't.
+if not markdown_ok(getattr(markdown, "__version__", "")):
+    raise ImportError("vaultkit needs Python-Markdown %d.%d or later, found %s: older versions can be driven out of "
+                      "memory by a single note. Install it with pip (pip install 'markdown>=%d.%d'), in a venv if the "
+                      "system's package is older." % (MIN_MARKDOWN + (getattr(markdown, "__version__", "?"),) + MIN_MARKDOWN))
+
+from markdown import inlinepatterns                         # noqa: E402
+from markdown.blockprocessors import BlockProcessor         # noqa: E402
+from markdown.extensions import Extension                   # noqa: E402
+from markdown.htmlparser import HTMLExtractor               # noqa: E402
+from markdown.preprocessors import Preprocessor             # noqa: E402
 
 MAX_NOTE = 2_000_000                # bytes: a bigger note isn't read or indexed
 MAX_RENDER = 1_000_000              # characters: a longer note is indexed, but shown as TOO_LARGE
