@@ -21,7 +21,7 @@ data=$here/data
 mkdir -p "$data"
 ../tools/demo-vault "$data/vault" --bare >/dev/null
 rm -rf "$data/vault"                                    # keep the bare repository; the rooms make their own clones
-git clone -q "$data/vault.git" "$data/konbini-repo"      # Konbini needs its clone to exist (its origin is the bare repository)
+git clone -q -c core.symlinks=false "$data/vault.git" "$data/konbini-repo"      # Konbini needs its clone to exist (its origin is the bare repository)
 mkdir -p "$data/kura" "$data/niwa" "$data/konbini" "$data/hister" "$data/mirror"
 
 engine=${ENGINE:-docker}

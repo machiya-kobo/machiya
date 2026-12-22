@@ -128,7 +128,7 @@ mkdir -p data/kura data/niwa data/konbini data/hister   # yours, not root's: Doc
 ```bash
 sudo mkdir -p /path/to/machiya && sudo chown "$USER" /path/to/machiya
 git clone --bare <your vault> /path/to/machiya/vault.git
-git clone /path/to/machiya/vault.git /path/to/machiya/konbini-repo
+git clone -c core.symlinks=false /path/to/machiya/vault.git /path/to/machiya/konbini-repo
 ```
 
 `/path/to/machiya/vault.git` is now the stack's vault. Add it as a remote of your vault (`git remote add machiya <this machine>:/path/to/machiya/vault.git`), push your edits to it, and pull the apps' edits from it.
