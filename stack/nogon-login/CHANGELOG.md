@@ -7,6 +7,7 @@
 - **`/v1/check` names a room token:** the answer for one has its `label`, the name it was given, so a room's log can say which token it was. Nothing else in the answer changes. (`kind` has been there since 0.3.0; rooms decide by it from vaultkit 0.44.)
 - Every "prefs write" log line says the credential's kind (`kind=room`, `browser`, `app`, `token` or `hister-token`), never the credential, and a write refused through a room logs a line of its own.
 - Deploy it in any order with the rooms. A room before vaultkit 0.44 shows the new 403 as a 401.
+- vaultkit 0.43.0 → 0.44.1. The helper's pages look the same.
 
 ## 0.12.0
 

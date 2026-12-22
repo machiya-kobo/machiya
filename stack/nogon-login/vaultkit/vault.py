@@ -18,35 +18,20 @@ import os
 import re
 from urllib.parse import quote
 
-import markdown
-
 from .git import Git
-from .notes import FRONT_RE, LINK_RE, Note, e, read_notes, safe_path
+from .limits import MAX_RENDER, MIN_MARKDOWN, TOO_LARGE, TooLarge, convert, markdown_ok     # noqa: F401
+from .notes import BAD_NAME, FRONT_RE, LINK_RE, Note, e, for_log, good_name, read_notes, safe_path, shown
+from .regions import outside_code, sub_outside_code, visible
 from .sanitize import clean
 
 IMAGE_EXT = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")
-EMBED_RE = re.compile(r"!\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|([^\]]*))?\]\]")
-MDIMG_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)\)")
+# v0.44: bounded like the wikilinks (front.py). An image's address has no limit (it may be a long data: URL), but ends where
+# the next image starts.
+EMBED_RE = re.compile(r"!\[\[([^\]|#]{1,512}+)(?:#[^\]|]{0,1024}+)?(?:\|([^\]]{0,1024}+))?\]\]")
+MDIMG_RE = re.compile(r"!\[([^\]]{0,1024}+)\]\(((?:[^)\s!]|!(?!\[))++)\)")
 CALLOUT_RE = re.compile(r"^> \[!(\w+)\][+-]?[ \t]*(.*)$", re.M)
 TASK_RE = re.compile(r"<li>(<p>)?\[([ xX])\] ")
 SMALLWEB_AUTOLINK_RE = re.compile(r"<((?:gemini|gopher)://[^\s<>\"']+)>", re.I)   # Markdown autolinks only http(s)
-# v0.22: the oldest Python-Markdown vaultkit runs with. 3.7 to 3.10 on Python 3.13 run out of memory on a note with two
-# unclosed `<!--` in separate paragraphs (their HTML-block preprocessor and the newer html.parser): one note takes a
-# room down. 3.11 renders it in milliseconds.
-MIN_MARKDOWN = (3, 11)
-
-
-def markdown_ok(version):
-    """Is this Python-Markdown version string at least MIN_MARKDOWN?"""
-    parts = re.findall(r"\d+", str(version or ""))[:2]
-    return len(parts) == 2 and tuple(int(p) for p in parts) >= MIN_MARKDOWN
-
-
-if not markdown_ok(getattr(markdown, "__version__", "")):
-    raise ImportError("vaultkit needs Python-Markdown %d.%d or later, found %s: older versions can be driven out of "
-                      "memory by a single note. Install it with pip (pip install 'markdown>=%d.%d'), in a venv if the "
-                      "system's package is older." % (MIN_MARKDOWN + (getattr(markdown, "__version__", "?"),) + MIN_MARKDOWN))
-
 HIDDEN = ("Templates/",)
 IGNORED = ("CLAUDE.md",)            # agent instructions, not notes
 
@@ -59,7 +44,19 @@ def resolve_in(by_name, target):
     return by_name.get(t) or by_name.get(t.split("/")[-1])
 
 
+def _links(text):
+    """The matches of a note's wikilinks: in its frontmatter and its body, but not in code or an Obsidian comment
+    (v0.44)."""
+    m = FRONT_RE.match(text)
+    body = m.end() if m else 0
+    yield from LINK_RE.finditer(text[:body])
+    yield from outside_code(LINK_RE, visible(text[body:]))
+
+
 class Vault:
+    skipped = {}                    # v0.44: {path: reason} of the notes the last index() couldn't use, for a status page
+    _unread = _logged = _unshown = {}
+
     def __init__(self, repo, subdir="", git=None):
         self.repo, self.subdir = repo, subdir
         self.root = os.path.join(repo, subdir) if subdir else repo
@@ -73,21 +70,32 @@ class Vault:
         return self.revision
 
     def source(self):
-        return read_notes(self.root)
+        """[(rel, frontmatter, text)]. An override that builds on this one keeps `skipped` working; one that reads the
+        notes itself reports only what index() skips."""
+        self._unread = unread = {}
+        return read_notes(self.root, unread)
 
     # -- index ---------------------------------------------------------
 
     def index(self):
         """v0.28: the new index is built aside (notes, names, images, links, backlinks, dates) and then put in place
-        together, so a reader in another thread never sees notes without their links or a half-filled backlink map."""
+        together, so a reader in another thread never sees notes without their links or a half-filled backlink map.
+
+        v0.44: a note that can't be indexed is left out, logged by path (once) and listed in `skipped`, with the ones
+        read_notes reports; the rest of the vault is indexed."""
         key = self.key()
         if key == self._key:
             return
-        notes, by_name, assets = {}, {}, {}
+        notes, by_name, assets, targets, failed = {}, {}, {}, {}, {}
         for rel, fm, text in self.source():
             if os.path.basename(rel) in IGNORED:
                 continue
-            n = Note(rel, fm, text)
+            try:
+                n = Note(rel, fm, text)
+                targets[rel] = [m.group(1) for m in _links(text)]
+            except Exception as x:
+                failed[shown(rel)] = "left out: it can't be indexed (%s)" % type(x).__name__
+                continue
             notes[rel] = n
             base = os.path.splitext(os.path.basename(rel))[0].lower()
             by_name.setdefault(base, rel)
@@ -96,21 +104,30 @@ class Vault:
             dirnames[:] = [d for d in dirnames if not d.startswith(".")]
             for name in filenames:
                 if name.lower().endswith(IMAGE_EXT) and not os.path.islink(os.path.join(dirpath, name)):   # v0.22
-                    assets.setdefault(name, os.path.relpath(os.path.join(dirpath, name), self.root))
+                    rel = os.path.relpath(os.path.join(dirpath, name), self.root)
+                    if good_name(rel):
+                        assets.setdefault(name, rel)
+                    else:
+                        failed[shown(rel)] = BAD_NAME                                # v0.44: no page could link to it
         for n in notes.values():
-            for m in LINK_RE.finditer(n.text):
-                target = resolve_in(by_name, m.group(1))
+            for name in targets[n.rel]:
+                target = resolve_in(by_name, name)
                 if target and target != n.rel:
                     n.links.add(target)
         backlinks = {}
         for n in notes.values():
             for t in n.links:
                 backlinks.setdefault(t, set()).add(n.rel)
+        for rel, why in failed.items():
+            if self._logged.get(rel) != why:
+                print("vault: %s: %s" % (for_log(rel), why), flush=True)
+        self._logged = failed
         self._walk_times = {}
         tended = self.tended_dates()
         tended_at = self._walk_times
         self.notes, self.by_name, self.assets, self.backlinks = notes, by_name, assets, backlinks
         self.tended, self.tended_at = tended, tended_at
+        self.skipped = {**self._unread, **failed}
         self._key = key
 
     def resolve(self, target):
@@ -146,13 +163,13 @@ class Vault:
                        self.subdir or ".")
         dates, times, current = {}, {}, None
         prefix = self.subdir + "/" if self.subdir else ""
-        for line in out.splitlines():
+        for line in out.split("\n"):
             if line.startswith("@"):
                 day, _, at = line[1:].partition(" ")
                 current = (day, int(at) if at.isdigit() else 0)
             elif line and line.startswith(prefix) and current:
                 rel = line[len(prefix):]
-                if rel not in dates:
+                if rel not in dates and good_name(rel):
                     dates[rel], times[rel] = current
         return dates, times
 
@@ -178,9 +195,25 @@ class Vault:
         The result is clean (v0.13, vaultkit.sanitize): raw HTML in a note never runs; "- [ ]" / "- [x]" items are
         checkboxes (class "task"), and bare URLs in the text are links. remote_images (v0.29): "click" for a page,
         where an image from another site waits for a click (a link on a retro page); "load" (the default): as before,
-        for API answers and anything another program renders."""
+        for API answers and anything another program renders.
+
+        v0.44: a note over MAX_RENDER characters, or one that takes too much work (limits.py), is TOO_LARGE, a line that
+        says so; it is logged by path and not tried again until its text changes."""
         self.index()
-        body = FRONT_RE.sub("", note.text, count=1)
+        if self._unshown.get(note.rel) == note.text:
+            return TOO_LARGE
+        try:
+            if len(note.text) > MAX_RENDER:
+                raise TooLarge("more than %d characters" % MAX_RENDER)
+            out = self._render(note, base, retro, mode, prefix, remote_images)
+        except TooLarge as x:
+            print("vault: %s: too large to render (%s)" % (for_log(note.rel), x), flush=True)
+            self._unshown = {**self._unshown, note.rel: note.text}
+            return TOO_LARGE
+        return out
+
+    def _render(self, note, base, retro, mode, prefix, remote_images):
+        body = visible(FRONT_RE.sub("", note.text, count=1))            # v0.44: no Obsidian %% comments %%
 
         def embed(m):
             name, size = m.group(1).strip(), (m.group(2) or "").strip()
@@ -212,12 +245,13 @@ class Vault:
             kind, title = m.group(1).lower(), m.group(2)
             return "> **%s:** %s" % (e(kind.title()), title) if title else "> **%s:**" % e(kind.title())
 
-        body = EMBED_RE.sub(embed, body)
-        body = MDIMG_RE.sub(mdimg, body)
-        body = LINK_RE.sub(link, body)
-        body = CALLOUT_RE.sub(callout, body)
-        out = markdown.markdown(body, extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
-                                extension_configs={"tables": {"use_align_attribute": True}}, output_format="html")
+        # v0.44: code stays as it is written, [[ ]] and all (each step looks for the code again: the one before moved it)
+        body = sub_outside_code(EMBED_RE, embed, body)
+        body = sub_outside_code(MDIMG_RE, mdimg, body)
+        body = sub_outside_code(LINK_RE, link, body)
+        body = sub_outside_code(CALLOUT_RE, callout, body, whole=False)
+        out = convert(body, extensions=["tables", "fenced_code", "sane_lists", "nl2br"],
+                      extension_configs={"tables": {"use_align_attribute": True}}, output_format="html")
         out = TASK_RE.sub(lambda m: '<li class="task">%s<input type="checkbox"%s disabled> '
                           % (m.group(1) or "", " checked" if m.group(2) != " " else ""), out)
         out = SMALLWEB_AUTOLINK_RE.sub(lambda m: '<a href="%s">%s</a>' % (m.group(1), m.group(1)), out)

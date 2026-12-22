@@ -17,8 +17,14 @@ import time
 
 from .front import CONFLICT_RE
 from .frontmatter import merge_note
-from .git import failure
-from .notes import safe_path
+from .git import TEXT, failure
+from .notes import for_log, safe_path, shown
+
+
+def lines_of(text):
+    """The lines of a file as git counts them: at a newline only (v0.44: a JSON string may hold U+2028 as it is)."""
+    lines = (text or "").split("\n")
+    return lines[:-1] if lines[-1] == "" else lines
 
 
 class GitSync:
@@ -40,7 +46,7 @@ class GitSync:
     def run(self, *args, timeout=300):
         env = dict(os.environ, **self.env) if self.env else None
         try:
-            return subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True, timeout=timeout,
+            return subprocess.run(["git", "-C", self.repo, *args], capture_output=True, **TEXT, timeout=timeout,
                                   check=True, env=env).stdout
         except (subprocess.SubprocessError, OSError) as e:
             print(failure(args, e), flush=True)
@@ -82,9 +88,12 @@ class GitSync:
             return
         path = os.path.join(self.repo, ".gitattributes")
         line = "%s/*.jsonl merge=union" % self.events_dir
-        existing = open(path).read() if os.path.exists(path) else ""
+        existing = ""
+        if os.path.exists(path):
+            with open(path, newline="", **TEXT) as f:
+                existing = f.read()
         if line not in existing:
-            with open(path, "a") as f:
+            with open(path, "a", newline="", **TEXT) as f:
                 f.write(("" if existing.endswith("\n") or not existing else "\n") + line + "\n")
 
     def dirty(self):
@@ -108,7 +117,7 @@ class GitSync:
             bad = self.conflicted()
             if bad:
                 self.git("reset", "-q")
-                self.error = "refusing to commit git conflict markers in " + ", ".join(bad[:3])
+                self.error = "refusing to commit git conflict markers in " + ", ".join(shown(b) for b in bad[:3])
                 print("export: " + self.error, flush=True)
                 return
             if self.run("diff", "--cached", "--name-only").strip():
@@ -123,7 +132,7 @@ class GitSync:
     def conflicted(self):
         """Staged files whose change adds git conflict marker lines."""
         bad, current = [], None
-        for line in self.run("diff", "--cached", "-U0", "--no-color", "--no-ext-diff").splitlines():
+        for line in self.run("diff", "--cached", "-U0", "--no-color", "--no-ext-diff").split("\n"):
             if line.startswith("+++ "):
                 name = line[4:].rstrip("\t").strip('"')
                 current = name[2:] if name.startswith("b/") else None
@@ -135,9 +144,9 @@ class GitSync:
         return any(os.path.exists(os.path.join(self.repo, ".git", d)) for d in ("rebase-merge", "rebase-apply"))
 
     def blob(self, rev, rel):
-        r = subprocess.run(["git", "-C", self.repo, "show", "%s:%s" % (rev, rel)], capture_output=True, text=True,
-                           timeout=60)
-        return r.stdout if r.returncode == 0 else None
+        """A file at a commit, or None. v0.44: its text byte for byte (line ends, and bytes that aren't UTF-8)."""
+        r = subprocess.run(["git", "-C", self.repo, "show", "%s:%s" % (rev, rel)], capture_output=True, timeout=60)
+        return r.stdout.decode(**TEXT) if r.returncode == 0 else None
 
     # -- sync -----------------------------------------------------------------
 
@@ -177,18 +186,18 @@ class GitSync:
         if not base or not ours:
             return False
         names = [n for n in self.run("diff", "--name-only", "-z", base, ours).split("\0") if n]
-        subjects = [l for l in self.run("log", "--format=%s", "%s..%s" % (base, ours)).splitlines() if l]
+        subjects = [l for l in self.run("log", "--format=%s", "%s..%s" % (base, ours)).split("\n") if l]
         merged, notes = {}, []
         for rel in names:
             b, o, t = self.blob(base, rel), self.blob(ours, rel), self.blob(upstream, rel)
             if self.events_dir and rel.startswith(self.events_dir + "/") and rel.endswith(".jsonl"):
-                seen = set((b or "").splitlines()) | set((t or "").splitlines())
-                new = [l for l in (o or "").splitlines() if l not in seen]
+                seen = set(lines_of(b)) | set(lines_of(t))
+                new = [l for l in lines_of(o) if l not in seen]
                 text = t or ""
                 merged[rel] = text + ("" if not text or text.endswith("\n") else "\n") + "".join(l + "\n" for l in new)
             elif rel == ".gitattributes":
-                lines = (t or "").splitlines()
-                merged[rel] = "\n".join(lines + [l for l in (o or "").splitlines() if l not in lines]) + "\n"
+                lines = lines_of(t)
+                merged[rel] = "\n".join(lines + [l for l in lines_of(o) if l not in lines]) + "\n"
             elif o is None:
                 notes.append("%s: we deleted it; kept upstream" % rel)
             elif t is None:
@@ -213,7 +222,7 @@ class GitSync:
                 del merged[rel]
                 continue
             os.makedirs(os.path.dirname(path), exist_ok=True)
-            with open(path, "w", encoding="utf-8") as f:
+            with open(path, "w", newline="", **TEXT) as f:
                 f.write(text)
         if merged:
             self.git("add", "-A", "--", *merged.keys())
@@ -225,7 +234,7 @@ class GitSync:
                 self.label, len(subjects), "; ".join(s.replace(self.label + ": ", "") for s in subjects[:4]))
             self.git("commit", "-q", "-m", msg + "\n\nReplayed onto upstream after a conflicting edit.")
         for n in notes:
-            print("sync: replay: " + n, flush=True)
+            print("sync: replay: " + for_log(n), flush=True)
         print("sync: rebase conflicted; replayed %d file(s) onto %s" % (len(merged), upstream[:8]), flush=True)
         return True
 
