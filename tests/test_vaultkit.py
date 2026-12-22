@@ -1865,6 +1865,7 @@ class ShellPagesTest(unittest.TestCase):
         off = self.shell.offline("konbini")
         self.assertNotIn("Tailscale", off)
         self.assertIn("Konbini can&#x27;t be reached", off)
+        self.assertIn('<a class="button primary" href="">Try Again</a>', off)      # the page asked for, not the home page
 
     def test_tabbar_brand_and_own_tabs(self):
         # v0.35 (owner, 2026-10-14): the first tab is the app, its icon and name, to its home page; a room's own tab may be
@@ -2574,6 +2575,17 @@ class SharedUITest(unittest.TestCase):
             self.assertNotIn("data-cookie-domain", self.shell.page(self.shell.prefs(""), "kura", "t", "", links={}))
         finally:
             self.shell.COOKIE_DOMAIN = old
+
+
+@unittest.skipUnless(shutil.which("node"), "needs node")
+class ServiceWorkerCoreTest(unittest.TestCase):
+    """The real ui/machiya-sw.js in Node (tests/js/sw_sim.mjs): slow answers, no network, the server's errors, and pages
+    that are gone."""
+
+    def test_the_worker(self):
+        r = subprocess.run(["node", os.path.join(ROOT, "tests", "js", "sw_sim.mjs")], capture_output=True, text=True,
+                           timeout=60)
+        self.assertEqual(r.returncode, 0, r.stderr[-3000:])
 
 
 @unittest.skipUnless(shutil.which("node"), "needs node")

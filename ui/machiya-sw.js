@@ -12,9 +12,9 @@
 // The -v1 caches survive deploys; only old static-*/pages-<hash> caches are deleted.
 //
 // Rules: a new worker waits for the page's "New Version · Reload" toast, or a refresh of the page (SKIP_WAITING); only ok, same-origin, not
-// redirected, not `Cache-Control: no-store` responses are stored (a no-store answer also drops any stored copy);
+// redirected, not `Cache-Control: no-store` responses are stored (a no-store answer, a 404 or a 410 also drops any stored copy);
 // a navigation waits at most `timeout` ms for the network, then shows the stored copy (marked data-offline for the
-// offline banner) or /offline.
+// offline banner). With no stored copy it waits on, and /offline shows only when the network fails.
 // Pins: a note page carrying <meta name="machiya-offline" content="pin"> is kept for good; with `pins` (a URL that
 // answers {"urls": [...]}) the worker also fetches every pinned note, at most hourly, so it's there before it's read.
 // Messages: SKIP_WAITING; CLEAR_OFFLINE (drop notes, pages, assets); OFFLINE_STATS -> {notes, pinned, pages, assets}.
@@ -70,6 +70,7 @@ function machiyaSW(cfg) {
       !/no-store/i.test(res.headers.get("Cache-Control") || "");
   }
   const noStore = (res) => /no-store/i.test((res && res.headers.get("Cache-Control")) || "");
+  const gone = (res) => !!res && (res.status === 404 || res.status === 410);
   const pinned = (res) => !!res && res.headers.get("X-Machiya-Pinned") === "1";
 
   async function stamped(res, pin) {
@@ -96,7 +97,7 @@ function machiyaSW(cfg) {
   async function store(name, req, res) {
     const cache = await caches.open(name);
     if (!storable(res)) {
-      if (noStore(res)) await cache.delete(req);         // e.g. a note moved under Archive/: forget any copy
+      if (noStore(res) || gone(res)) await cache.delete(req);   // moved under Archive/, deleted or unpublished: forget any copy
       return;
     }
     let pin = false;
@@ -105,8 +106,8 @@ function machiyaSW(cfg) {
     await trim(name);
   }
 
-  async function fromCache(req, navigate, failed) {
-    // `failed`: the server's own error (502 from tailscale serve while the app is down), used when nothing is stored
+  async function fromCache(req, navigate) {
+    // the stored copy, or undefined
     for (const name of [NOTES, PAGES]) {
       const cache = await caches.open(name);
       const got = await cache.match(req);
@@ -117,8 +118,6 @@ function machiyaSW(cfg) {
       const html = (await got.text()).replace("<body ", '<body data-offline="' + at + '" ');
       return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
-    if (failed) return failed;
-    return offlinePage();
   }
 
   async function offlinePage() {
@@ -140,10 +139,13 @@ function machiyaSW(cfg) {
       return res;
     });
     e.waitUntil(net.catch(() => {}));
-    const res = await withinTimeout(net);
-    if (!res) return name ? fromCache(req, true) : offlinePage();
-    if (res.status >= 500) return name ? fromCache(req, true, res) : res;
-    return res;
+    let res = await withinTimeout(net);
+    if (res && res.status < 500) return res;
+    const stored = name && await fromCache(req, true);
+    if (stored) return stored;
+    // nothing stored: a slow answer (a phone's VPN waking up) is still worth waiting for; /offline only once the network failed
+    if (!res) res = await net.catch(() => null);
+    return res || offlinePage();                          // the server's own error (502 while the app is down) as it is
   }
 
   async function cacheFirst(req) {
@@ -185,7 +187,7 @@ function machiyaSW(cfg) {
       try {
         const res = await fetch(u, { credentials: "same-origin" });
         if (storable(res)) await cache.put(u, await stamped(res, true));
-        else if (noStore(res)) await cache.delete(u);
+        else if (noStore(res) || gone(res)) await cache.delete(u);
       } catch (err) { /* offline: next time */ }
     }
   }

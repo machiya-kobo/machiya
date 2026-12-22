@@ -148,7 +148,7 @@ machiyaSW({"version": "<room build>-<core hash>", "precache": [...], "notes": {"
   | Option | Default | |
   |---|---|---|
   | `offline` | `/offline` | the page shown when a navigation has neither network nor a stored copy (precache it) |
-  | `timeout` | `2500` | ms a navigation waits for the network before falling back |
+  | `timeout` | `2500` | ms a navigation waits for the network before a stored copy is shown |
   | `bypass` | `/sw.js`, the manifest, `/api/prefs` | path regexps the worker never touches (the APIs: `^/api/`) |
   | `network` | – | navigations never stored (`^/search$`, `^/settings$`): the network, else `/offline` |
   | `notes` | – | `{"match": "^/n/", "limit": 200}`: the notes kept for offline reading |
@@ -163,8 +163,8 @@ machiyaSW({"version": "<room build>-<core hash>", "precache": [...], "notes": {"
 
 **Rules:**
 - **Updates:** a new worker waits for the "New Version · Reload" toast or a refresh of the page (`SKIP_WAITING`), then `clients.claim()`.
-- **What gets stored:** only `ok`, same-origin, not redirected responses. A `Cache-Control: no-store` answer is never stored, and it drops any stored copy of that URL.
-- **Navigations are network-first for at most `timeout`.** An edit shows up at once online. On a timeout, a network error or a 5xx, the stored copy is shown, marked `<body data-offline="<time>">` for the room's offline banner, else `/offline`. An answer that arrives late still refreshes the stored copy.
+- **What gets stored:** only `ok`, same-origin, not redirected responses. A `Cache-Control: no-store` answer is never stored, and it drops any stored copy of that URL. So does a 404 or a 410: a note that was deleted, renamed or unpublished doesn't stay on the device once its address has been opened online.
+- **Navigations are network-first for at most `timeout`.** An edit shows up at once online. On a timeout, a network error or a 5xx, the stored copy is shown, marked `<body data-offline="<time>">` for the room's offline banner. With nothing stored, a slow answer is waited for, a 5xx is shown as it is, and `/offline` shows only when the network fails; its Try Again asks for the same page again. An answer that arrives late still refreshes the stored copy.
 
 **Pinning** (frontmatter `offline: true`):
 - The note page carries `shell.OFFLINE_PIN` (`<meta name="machiya-offline" content="pin">`), passed as `page(head=…)`. The worker keeps that copy for good.

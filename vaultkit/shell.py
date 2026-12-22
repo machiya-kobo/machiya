@@ -364,7 +364,7 @@ def offline(room):
     """The body of the precached /offline page: no status line, no claims about the network the person uses."""
     _, name, _, _ = room_info(room)
     return message("Offline", "%s can't be reached. Pages you've opened before still work." % name,
-                   [("/", "Try Again")])
+                   [("", "Try Again")])      # "" is the page's own address: the worker shows this in place of the page asked for
 
 
 # -- header, tabs, footer ----------------------------------------------------------------------------------------
