@@ -793,6 +793,63 @@ class MarkdownFloorTest(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("vaultkit needs Python-Markdown 3.11 or later, found 3.7", r.stderr)
 
+    # What a later Markdown could change, done to the one that is installed.
+    LATER = """import re, sys, markdown, markdown.core as core, markdown.inlinepatterns as inline
+from xml.etree.ElementTree import Element
+def renamed(build, old, new=None):
+    def built(md, **kw):
+        registry = build(md, **kw)
+        for name in old:
+            if name in registry:
+                item = registry[name]
+                registry.deregister(name)
+                registry.register(new or item, "later_" + name, 20 if new is None else 60)
+        return registry
+    return built
+class Later(inline.InlineProcessor):
+    def handleMatch(self, m, data):
+        el = Element("em")
+        el.text = m.group(1)
+        return el, m.start(0), m.end(0)
+%s
+sys.path.insert(0, sys.argv[1])
+from vaultkit.limits import Budget, TooLarge, convert
+print(convert("*a* [b](c) `d`"))
+try:
+    print(len(convert(sys.argv[2] * 2000, Budget(100000))))
+except TooLarge:
+    print("too large")
+"""
+
+    def with_later(self, change, text="[a]("):
+        return subprocess.run([sys.executable, "-c", self.LATER % change, ROOT, text], capture_output=True, text=True, timeout=60)
+
+    def test_a_renamed_pattern_stops_nothing(self):
+        r = self.with_later("for name in [n for n in vars(inline) if 'EM_STRONG' in n or 'STRONG_EM' in n]: delattr(inline, name)")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, '<p><em>a</em> <a href="c">b</a> <code>d</code></p>\ntoo large\n')
+        self.assertEqual(r.stderr, "")
+
+    def test_an_unknown_pattern_is_counted_from_outside_and_said(self):
+        r = self.with_later("core.build_inlinepatterns = renamed(core.build_inlinepatterns, ['em_strong', 'em_strong2'], "
+                            "Later(r'[*]([^*]+)[*]'))", "*a* ")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, '<p><em>a</em> <a href="c">b</a> <code>d</code></p>\ntoo large\n')
+        self.assertIn("vaultkit counts the work of Later only roughly", r.stderr)
+
+    def test_no_limit_no_import(self):
+        for change in ("core.build_preprocessors = renamed(core.build_preprocessors, ['html_block'])",
+                       "import markdown.htmlparser; del markdown.htmlparser.HTMLExtractor",
+                       "del inline.InlineProcessor.handleMatch; inline.InlineProcessor.handle = None; "
+                       "core.build_inlinepatterns = renamed(core.build_inlinepatterns, ['em_strong'], type('Odd', (), {})())",
+                       "import markdown.blockparser as b; b.BlockParser.parseChunk = lambda *a: None"):
+            with self.subTest(change):
+                r = self.with_later(change)
+                self.assertNotEqual(r.returncode, 0)
+                last = r.stderr.strip().splitlines()[-1]
+                self.assertIn("ImportError: vaultkit can't limit the work one note takes with Python-Markdown", last)
+                self.assertIn("It is tested with 3.11 to 3.", last)
+
     def test_unclosed_comments_render_within_bounds(self):
         script = ("import resource, sys; resource.setrlimit(resource.RLIMIT_AS, (1 << 30, 1 << 30)); "
                   "sys.path.insert(0, sys.argv[1]); import vaultkit; "
@@ -1023,11 +1080,20 @@ class LimitsTest(unittest.TestCase):
 
     UNITS = ("[[", "[[a ", "[[a|", "[[a#", "![[", "![[a|", "![", "![](", "![a](b", "<!--", "](", "> [!a] ", "`")
     WORK = {"brackets": "[" * 20000, "link starts": "[a](" * 10000, "image starts": "![" * 10000,
-            "references": "[a]: " + '"' * 20000 + " x", "backticks": "`" * 20000 + "a", "tags": "<a " * 40000,
+            "references": "[a]: " + '"' * 20000 + " x", "tags": "<a " * 40000,
             "attributes": "<a b='" * 20001, "comments": "<!-- " * 40000, "fences": "~~~a\n" * 20000,
-            "wide tables": "|a" * 600 + "\n" + "|-" * 600 + "\n" + "|\n" * 40000, "stars": "***a " * 40000,
-            "underscores": "__a _b " * 15000, "hashes": "# a" + "#" * 60000 + "a", "rules": "___\n" * 30000,
+            "wide tables": "|a" * 600 + "\n" + "|-" * 600 + "\n" + "|\n" * 40000, "hashes": "# a" + "#" * 60000 + "a", "rules": "___\n" * 30000,
             "open tags": "<p>" * 30000 + "</b>" * 30000, "paragraphs": "a\n\n" * 300000}
+    # What one Python-Markdown reads quickly takes another minutes: the first three are for 3.11, the others for later ones.
+    EITHER = {"backticks": "`" * 20000 + "a", "stars": "***a " * 40000, "underscores": "__a _b " * 15000,
+              "growing backticks": "".join("`" * n + "a" for n in range(1, 1400)), "a run of stars": "*a " + "*" * 100000 + " ",
+              "stars in stars": " **a" * 40000 + "a*b" * 40000,
+              "growing stars": " *a" * 200000 + "".join("a" + "*" * k + "b" for k in range(2, 800)),
+              "comments in open tags": "<b><i><u>" * 100 + "<!--a-->" * 100000}
+    # The same, where a tenth of the budget would be gone before the slow part.
+    EITHER_WHOLE = {"stars closed at once": "*a " * 150000 + "a" + "*" * 150000,
+                    "underscores closed": "_a " * 150000 + "a_ " * 150000,
+                    "stars far apart": ("a" * 200 + "*" + "a" * 200 + "**") * 2400 + "a* "}
 
     def patterns(self):
         from vaultkit import front, notes, sanitize, vault
@@ -1094,6 +1160,23 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual((html, log), (TOO_LARGE, ""))                              # not tried or logged again
         self.assertEqual(self.render(v, "short now", "brackets.md")[0], "<p>short now</p>")
 
+    def test_what_only_some_versions_read_slowly(self):
+        from unittest import mock
+        from vaultkit import limits
+        v = self.vault()
+        for texts, budget in ((self.EITHER, limits.BUDGET // 10), (self.EITHER_WHOLE, limits.BUDGET)):
+            for what, text in texts.items():
+                with self.subTest(what), mock.patch.object(limits, "BUDGET", budget):
+                    got = []
+                    self.assertLess(cpu(lambda: got.append(self.render(v, text, what + ".md")[0])), 20)     # 3 at most
+                    self.assertTrue(got[0] == limits.TOO_LARGE or len(got[0]) >= len(text) // 2)
+
+    def test_a_long_paragraph_of_links(self):
+        text = "[some page](https://example.com/some/page) and\n" * 2400                 # 3.11.4 alone: a minute
+        got = []
+        self.assertLess(cpu(lambda: got.append(self.render(self.vault(), text)[0])), 20)
+        self.assertEqual(got[0].count("<a "), 2400)
+
     def test_the_verdict_is_the_same_every_time(self):
         from vaultkit.limits import Budget, TooLarge, convert
         text = "Some *text* with [a link](https://example.com) and `code`.\n\n- a\n- b\n\n|a|b|\n|-|-|\n|1|2|\n" * 50
@@ -1120,6 +1203,9 @@ class LimitsTest(unittest.TestCase):
         html = ["<div>", "</div>", "<b>", "</b>", "<!-- a -->", "<!--", "a", "\n", "\n\n", "<hr>", "```", "~~~", "- ", "> ", "|a|b|\n",
                 "|-|-|\n", "[a](b)", "[a]", "[a]: b\n", "![a](b)", "&amp;", "<a href='b'>", "</a>", "# "]
         texts += ["".join(rnd.choice(html) for _ in range(rnd.randrange(3, 16))) for _ in range(600)]
+        links = ["[", "]", "[a]", "](b)", "][c]", "[c]", "![", "`", "a", " ", "\\]", "\\[", "<b>", "<!-- [ -->", "</b>", "*", "\n",
+                 "\n\n[c]: d\n\n"]
+        texts += ["".join(rnd.choice(links) for _ in range(rnd.randrange(4, 24))) for _ in range(600)]
         texts += [text for _, _, text in vaultkit.read_notes(os.path.join(ROOT, "sample-vault"))]
         for text in texts:
             self.assertEqual(convert(text, **ext), markdown.markdown(text, **ext), repr(text))
