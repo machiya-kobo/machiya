@@ -57,6 +57,7 @@ Niwa doesn't write to the blog repo unless it is given its own write key. With o
 - The body is only what the garden publishes of the note (its Garden section, and Updates if any). A wikilink to a live blog post is written as `[[<post file stem>|<post title>]]` (for example `[[2025-01-23-Switching-to-Ghostty|Switching to Ghostty]]`), the form prepare resolves and Obsidian's autocomplete writes. Every other wikilink becomes plain text: the garden is on the tailnet, and the blog refuses tailnet names.
 - Each image the copied part embeds goes to `_attachments/<file>`, embedded as `![[file|alt]]` with alt text, as a draft from the phone would. Prepare moves it to `assets/`, strips EXIF and GPS data, and removes the attachment.
 - The draft is scanned as `niwa check` would scan it, and an error finding refuses the promote.
+- The scan also looks for what the blog would treat differently from the garden. Liquid (`{%` or `{{`, in code too) is an error, since Jekyll would run it, and HTML that stays in the draft is a warning (Niwa 0.25.1). A kramdown command (`kramdown`) and a second picture in a photo that isn't copied (`dropped-picture`) are warnings (0.26.0).
 - Niwa remembers which note became which draft in its own state, never in the repo. It follows the draft to its post through prepare's commit, which removes `_drafts/<file>` and adds `_posts/…` in one change, and shows "Became a blog post" on the note's owner page.
 
 ## `niwa check`, as the blog calls it
@@ -68,6 +69,8 @@ On stdout it prints one JSON object per line for each file (JSON Lines), with th
 ```json
 {"file": "_drafts/example.md", "findings": [{"line": 12, "severity": "error", "rule": "tailnet-name", "message": "a tailnet name"}]}
 ```
+
+Rules added in Niwa 0.26.0: `obsidian-comment` (text between `%%`, which Obsidian hides) is an error, and `local-name` (a web address on a local network) is a warning.
 
 It exits 0 when clean or with warnings only, 1 on any error finding, 2 on a usage error (including a file it can't read) and 3 when it can't run at all (nothing on stdout; the blog treats 2 and 3 as a warning, never as a passed check). **A message never repeats the matched value** (the output goes into approval cards and agent messages): it names the rule and the line.
 
