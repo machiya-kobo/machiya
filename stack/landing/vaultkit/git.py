@@ -7,6 +7,7 @@ import base64
 import os
 import re
 import subprocess
+from urllib.parse import urlsplit
 
 _USERINFO = re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://)[^/@\s]+@")
 
@@ -18,8 +19,14 @@ def redact(text):
 
 def failure(args, e):
     """The one-line description of a failed git call: no `-c user.*` values, no credentials in URLs."""
-    return redact("git %s failed: %s" % (" ".join(a for a in args if not a.startswith("user.")),
-                                         (getattr(e, "stderr", "") or str(e)).strip()))
+    text = "git %s failed: %s" % (" ".join(a for a in args if not a.startswith("user.")),
+                                  (getattr(e, "stderr", "") or str(e)).strip())
+    return redact(text.encode("utf-8", "backslashreplace").decode())         # v0.44: a name in it may not be UTF-8
+
+
+# v0.44: how git's output is read. Bytes that aren't UTF-8 (a file name, a note in another encoding) come through as
+# Python's own escapes, which os and open() turn back into the same bytes, instead of an exception.
+TEXT = {"encoding": "utf-8", "errors": "surrogateescape"}
 
 
 class Git:
@@ -33,7 +40,7 @@ class Git:
         URL, and kept in self.error until the next call that works)."""
         try:
             env = dict(os.environ, **self.env) if self.env else None
-            out = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, text=True,
+            out = subprocess.run(["git", "-C", self.repo, *args], capture_output=True, **TEXT,
                                  timeout=timeout, check=True, env=env).stdout
             self.error = ""
             return out
@@ -46,14 +53,32 @@ class Git:
         return self.run("rev-parse", "HEAD").strip()
 
 
-def auth_env(token, user="token"):
+def origin(url):
+    """"https://host:port" of an http(s) URL, else "" (ssh, a file, a path)."""
+    try:
+        parts = urlsplit(url or "")
+        host, port = parts.hostname or "", parts.port
+    except ValueError:
+        return ""
+    if parts.scheme.lower() not in ("http", "https") or not host:
+        return ""
+    return "%s://%s%s" % (parts.scheme.lower(), "[%s]" % host if ":" in host else host, ":%d" % port if port else "")
+
+
+def auth_env(token, user="token", url=""):
     """git environment that sends `token` as HTTP basic auth (Forgejo, Gitea and GitHub accept a token as the
-    password). Empty when there is no token."""
-    if not token:
+    password). Empty when there is no token.
+
+    v0.44: git follows no redirect while it carries a token, so the token stays with the server it is for. Give the
+    remote's `url` and the token is sent to that scheme, host and port only, whatever else git talks to; a remote that
+    isn't http(s) gets none."""
+    if not token or url and not origin(url):
         return {}
     basic = base64.b64encode(("%s:%s" % (user, token)).encode()).decode()
-    return {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "http.extraHeader",
-            "GIT_CONFIG_VALUE_0": "Authorization: Basic " + basic, "GIT_TERMINAL_PROMPT": "0"}
+    return {"GIT_CONFIG_COUNT": "2",
+            "GIT_CONFIG_KEY_0": "http.%s/.extraHeader" % origin(url) if url else "http.extraHeader",
+            "GIT_CONFIG_VALUE_0": "Authorization: Basic " + basic,
+            "GIT_CONFIG_KEY_1": "http.followRedirects", "GIT_CONFIG_VALUE_1": "false", "GIT_TERMINAL_PROMPT": "0"}
 
 
 def read_secret(path):
@@ -74,7 +99,7 @@ class Mirror(Git):
     def __init__(self, url, dest, branch="", token="", user="token"):
         super().__init__(dest)
         self.url, self.branch = url, branch
-        self.env = auth_env(token, user)
+        self.env = auth_env(token, user, url)
         self.failed = ""            # v0.22: why the last update() didn't reach the remote ("" when it did)
 
     def step(self, *args, timeout=300):

@@ -1,5 +1,12 @@
 # Changelog: machiya-landing
 
+## 0.11.0
+
+- vaultkit 0.43.0 → 0.44.1, for the sign-in (`LANDING_AUTH=nogon`):
+  - **While sign-in is down, only a browser gets the tailnet fallback:** a request with this page's own cookie, or with no credential. One that carries a token, an app's id or the old shared cookie gets a 503.
+  - **An app's id counts as an app** wherever it is sent, as nogon-login says it is, never as a browser.
+  - **A settings write nogon-login refuses is a 403** that says why (nogon-login 0.13.0: only a browser's sign-in changes settings here), not a request to sign in.
+
 ## 0.10.0
 
 - **Empty states say what's there:** the status page's Sync with nothing to show reads "No Sync Yet" / "Nothing to show yet." (it listed the apps it was waiting for), and the launcher with no rooms reads "Nothing Here Yet" / "No rooms to show." (it named `MACHIYA_ROOMS`, which the README documents).

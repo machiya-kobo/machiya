@@ -1356,7 +1356,8 @@ class NogonSignIn(Server):
     def setUp(self):
         super().setUp()
         self.helper = Fake({"/healthz": {"ok": True},
-                            "/v1/check": lambda: {"username": "owner", "user_id": 1}
+                            "/v1/check": lambda: {"username": "owner", "user_id": 1, "kind": "browser" if
+                                                  self.helper.seen[-1]["headers"].get("x-machiya-session") else "hister-token"}
                             if self.helper.seen[-1]["headers"].get("x-machiya-session") == SID
                             or self.helper.seen[-1]["headers"].get("x-access-token") == "owner-nogon-token"
                             else (401, "{}", "application/json"),
@@ -1474,17 +1475,21 @@ class NogonSignIn(Server):
 
     def test_helper_unreachable_by_name(self):
         """0.3.1: the helper's name doesn't resolve (its container is gone): the tailnet owner gets the page with the
-        banner, nobody else gets in, and never a trip to sign in."""
+        banner, nobody else gets in, and never a trip to sign in. 0.11.0: the owner's tailnet login stands in only for
+        this page's own cookie or none; a request that carries anything else that can't be checked gets a 503."""
         base = self.serve(**self.nogon_env(LANDING_AUTH_URL="http://nogon-login.invalid:8081"))
         page = {"Accept": "text/html"}
         got = self.one_connection(base, [
             ("/status", page),                                                         # no login: 503
             ("/status", dict(page, **{"Tailscale-User-Login": "owner@example.com"})),  # the owner: the page, banner
-            ("/status", dict(page, Cookie="machiya_sso=" + SID, **{"Tailscale-User-Login": "owner@example.com"})),
+            ("/status", dict(page, Cookie="__Host-machiya_sso_landing=mhr_" + "r" * 43,
+                             **{"Tailscale-User-Login": "owner@example.com"})),       # signed in here before: the same
             ("/status", dict(page, **{"Tailscale-User-Login": "someone@example.com"})),
             ("/api/status", {"X-Access-Token": "owner-nogon-token"}),                 # can't be checked, no login: 503
+            ("/status", dict(page, Cookie="machiya_sso=" + SID, **{"Tailscale-User-Login": "owner@example.com"})),
+            ("/api/status", {"X-Access-Token": "owner-nogon-token", "Tailscale-User-Login": "owner@example.com"}),
         ])
-        self.assertEqual([g[0] for g in got], [503, 200, 200, 403, 503])
+        self.assertEqual([g[0] for g in got], [503, 200, 200, 403, 503, 503, 503])
         self.assertTrue(all(g[1] is None for g in got))                                # never sent to sign in
         self.assertIn("machiya-banner", got[1][2])
         self.assertIn("machiya-banner", got[2][2])
@@ -1525,6 +1530,15 @@ class NogonSignIn(Server):
         self.assertEqual(self.put_prefs(base, {"theme": "day"}, dict(cookie, Origin="https://evil.example"))[0], 403)
         code, _, body = self.get(base + "/", dict(cookie, Accept="text/html"))
         self.assertIn('<meta name="machiya-prefs" content="/api/prefs">', body)
+
+    def test_a_refused_settings_write_says_so(self):
+        """0.11.0 (vaultkit 0.44): nogon-login 0.13.0 refuses a token's settings write; the caller gets its 403 as JSON,
+        not a request to sign in."""
+        said = "only a browser's sign-in can change settings through a room"
+        self.helper.routes["PUT /v1/prefs"] = (403, json.dumps({"error": said, "reason": "read-only"}), "application/json")
+        base = self.serve(**self.nogon_env())
+        status, data = self.put_prefs(base, {"theme": "day"}, {"X-Access-Token": "owner-nogon-token"})
+        self.assertEqual((status, data["error"]), (403, said))
 
     def test_keep_alive_prefs_answer_each_request_alone(self):
         """0.4.0: prefs requests from different people down one kept-alive connection (as Serve sends them): each is
