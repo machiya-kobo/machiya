@@ -140,6 +140,15 @@ Markdown's own output changed a little from 3.11 to 3.11.4: a `*` in a list of f
 
 Re-vendoring v0.44.1, a room changes nothing.
 
+**Room for a finger** (v0.44.3, 2026-12-22), in `ui/machiya.css`, on phones and any touch screen (`(max-width: 760px), (pointer: coarse)`; a mouse sees no change):
+- **Settings' pickers and text fields are 16px.** iOS zooms the page when a smaller field gets the focus.
+- **The Rooms menu's rows are 44px**, in the header and in the tab bar's sheet, and Sign Out stands apart from the row above it. The menu is never higher than the screen: it scrolls.
+- **The header's tabs answer over 44px** and look the same.
+- **Back is one rule.** `.topbar > .back` is the installed app's quiet arrow. A room drops its own `.back` rule.
+- **The offline page can lead somewhere.** `shell.offline(room, link=("/visit", "Open the Garden"))` adds a second button. Without `link` the page is the same to the byte. The worker's new `ahead` option keeps the linked page on the device before anyone has opened it ([ui.md](ui.md), Service worker).
+
+Re-vendoring v0.44.3, a room deletes its own `.back` rule. Kura and Niwa had one with the same look; Konbini had none, and its button color showed.
+
 **The offline copies tell the truth** (v0.44.2, 2026-12-22), in the shared service worker (`ui/machiya-sw.js`) and the offline page:
 - **A slow answer is waited for.** A page with no stored copy that took longer than 2.5 s showed `/offline` although the answer was on its way, as when a phone's VPN wakes up. A stored copy still shows after 2.5 s; without one, `/offline` shows only when the network fails.
 - **A page that is gone is forgotten.** A 404 or a 410 drops the stored copy, as `no-store` already did. A note that was deleted, renamed or unpublished stayed readable offline after its address had answered 404.
@@ -171,7 +180,7 @@ manifest colours. Serve the manifest with `Vary: ` + `shell.MANIFEST_VARY` and `
 install keeps the colours it saw when installed; iOS draws its own launch screen.
 
 Shared page pieces (v0.13): `shell.title(room, what)` ("Lantern - Kura"), `shell.message(heading, text, actions)`,
-`shell.not_found(room, what)`, `shell.offline(room)` (the precached `/offline`: no status line, no network named),
+`shell.not_found(room, what)`, `shell.offline(room, link=None)` (the precached `/offline`: no status line, no network named; `link` is a second button, `(href, label)`),
 `signin.needed(room, next, ctx, signin=True)` (the 401 page: the plain header, no Rooms switcher), and `who=` on
 `header()` / `page()` (the signed-in name: a person button to `/settings`, and a row in the phone's Rooms
 sheet; both went to `/settings#account` until v0.42.1). `settings_page` gives each section an id (`#account`); `appearance_section(ctx, synced=True)` says the theme
