@@ -3,11 +3,11 @@
 Code `headersHelper` on a machiya-mcp server added by hand (`claude mcp add`; Claude Code 2.1 runs no headersHelper for a
 plugin's own server, so the plugin itself sends the token as a fixed X-Machiya-Token header from its settings env). machiya-mcp takes one beside the Tailscale header (machiya-mcp 0.8.0): an agent on a tagged machine
 (an agents' VM, say) has no Tailscale login. The token is one nogon-login made for machiya-mcp (its sessions page, Room
-Tokens, or `nogon_login.py token mint --rooms machiya-mcp`); it opens machiya-mcp only, never Hister or a room.
+Tokens, or `nogon_login.py token mint --rooms machiya-mcp`); it opens machiya-mcp only, never Nogon or a room.
 
 Where the token may come from and go (the lesson of sweep MACH-M-1):
 - only from $MACHIYA_TOKEN_FILE (its first line), whose path install.sh saves; never from pass, never a fallback;
-- only a room token (mht_ and 43 characters): Hister's raw token is never sent, whatever the file holds;
+- only a room token (mht_ and 43 characters): Nogon's raw token is never sent, whatever the file holds;
 - only to the address Claude Code connects to ($CLAUDE_CODE_MCP_SERVER_URL, else $MACHIYA_MCP_URL), over https, or
   over plain http to loopback (the dev stack's 127.0.0.1:19226).
 Anything else prints {}: no header (the Tailscale identity alone, as before). Never prints anything but the JSON.

@@ -3,13 +3,13 @@
 #   install.sh [install]   add this repo as a marketplace, install machiya@machiya at user scope, set MACHIYA_AGENT (and
 #                          MACHIYA_MCP_URL when given), and add the permission rules to ~/.claude/settings.json: reads and
 #                          the small writes allowed, the other writes ask (unless the machine's settings already allow
-#                          them: plugin 0.4.2), and EVERY Hister MCP tool DENIED under every name
-#                          it can appear as (since plugin 0.3.0: Hister's own search and get_preview return vault notes and
+#                          them: plugin 0.4.2), and EVERY Nogon MCP tool DENIED under every name
+#                          it can appear as (since plugin 0.3.0: Nogon's own search and get_preview return vault notes and
 #                          code documents, and its get_history browsing history; pages come from machiya-mcp's pages_search
 #                          and pages_read, which never return notes or code). It also moves a machine off the separate
 #                          `hister` server that `install.sh hister` added before 0.2.0. Idempotent: run it again after an update.
 #   install.sh check       is the server up, and does a real call work (your tailnet identity, or the room token)?
-#   install.sh uninstall   remove the plugin, the marketplace, the rules and the env settings. The Hister denies stay.
+#   install.sh uninstall   remove the plugin, the marketplace, the rules and the env settings. The Nogon denies stay.
 #   install.sh hister-remove   only the move off the older separate `hister` server (`hister` does the same).
 # Environment: MACHIYA_MCP_URL (default https://machiya-mcp.example.ts.net/mcp), MACHIYA_REPO (this checkout; default: the
 # one this script is in), MACHIYA_AGENT_NAME (what the board's history says; default user@host), MACHIYA_TOKEN_FILE (0.4.0:
@@ -44,13 +44,13 @@ allow = [prefix + n for n in ["board_list_cards", "board_get_card", "board_revie
 ask = [prefix + n for n in ["board_add_backlog", "board_move", "board_block", "board_set_priority", "board_set_stream", "board_set_goal",
        "board_set_due", "board_set_dependencies", "board_tag", "garden_suggest", "notes_create", "notes_update", "pages_set_label",
        "pages_relabel", "collections_set", "collections_remove", "board_set_repos"]]
-# Hister's own MCP never reaches the model (plugin 0.3.0, the owner's "code and notes stay out of AI", 2026-10-05): its
+# Nogon's own MCP never reaches the model (plugin 0.3.0, the owner's "code and notes stay out of AI", 2026-10-05): its
 # search and get_preview return vault notes and code documents, its get_history the browsing history. Denied as the plugin
 # 0.2.x tools and as a separately added server's, whole servers and each tool by name. A deny rule removes the tool from the
 # model's view. They are never removed here, not even by uninstall.
 deny = [H + "get_history", "mcp__hister__get_history", H + "search", H + "get_preview", "mcp__hister__search",
         "mcp__hister__get_preview", H + "*", "mcp__hister__*"]
-# rules for tools that are gone or now denied: Hister's page reads allowed by plugin 0.2.x and by the older separate
+# rules for tools that are gone or now denied: Nogon's page reads allowed by plugin 0.2.x and by the older separate
 # `hister` server
 stale = [H + "search", H + "get_preview", "mcp__hister__search", "mcp__hister__get_preview"]
 perm = d.setdefault("permissions", {})
@@ -77,7 +77,7 @@ if mode == "add":
         except OSError as e:
             sys.exit("install.sh: MACHIYA_TOKEN_FILE: %s" % e.strerror)
         if not re.fullmatch(r"mht_[A-Za-z0-9_-]{43}", value):
-            sys.exit("install.sh: MACHIYA_TOKEN_FILE holds no room token (mht_…): Hister's token never goes here")
+            sys.exit("install.sh: MACHIYA_TOKEN_FILE holds no room token (mht_…): Nogon's token never goes here")
         u = urlsplit(url)
         host = (u.hostname or "").lower()
         try:
@@ -99,7 +99,7 @@ PY
 
 old_hister() {   # the separate user-scope `hister` server that `install.sh hister` added before 0.2.0
     if claude mcp remove --scope user hister >/dev/null 2>&1; then
-        echo "removed the older separate 'hister' MCP server (Hister's MCP is denied for AI clients)"
+        echo "removed the older separate 'hister' MCP server (Nogon's MCP is denied for AI clients)"
     fi
 }
 
@@ -150,10 +150,10 @@ uninstall)
     claude plugin uninstall machiya@machiya 2>/dev/null || true
     claude plugin marketplace remove machiya 2>/dev/null || true
     [[ -f $SETTINGS ]] && settings remove
-    echo "removed (the Hister deny rules stay)" ;;
+    echo "removed (the Nogon deny rules stay)" ;;
 hister|hister-remove)
     old_hister
     [[ -f $SETTINGS ]] && settings add
-    echo "Hister's MCP is denied for AI clients (mcp__plugin_machiya_hister__*, mcp__hister__*); pages come from pages_search and pages_read." ;;
+    echo "Nogon's MCP is denied for AI clients (mcp__plugin_machiya_hister__*, mcp__hister__*); pages come from pages_search and pages_read." ;;
 *) sed -n 2,16p "$0"; exit 2 ;;
 esac

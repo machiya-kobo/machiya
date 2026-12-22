@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""The headers for Hister's MCP: the owner's Hister token as X-Access-Token, printed as JSON for a Claude Code
-`headersHelper`. Since plugin 0.3.0 the plugin itself connects no Hister MCP (it is denied for AI clients); this stays
-for a person who adds Hister's MCP by hand for their own use.
+"""The headers for Nogon's MCP: the owner's Nogon token as X-Access-Token, printed as JSON for a Claude Code
+`headersHelper`. Since plugin 0.3.0 the plugin itself connects no Nogon MCP (it is denied for AI clients); this stays
+for a person who adds Nogon's MCP by hand for their own use.
 
 A production token must never reach anything else (sweep MACH-M-1). Where the token may come from and go:
 - the address is the one Claude Code connects to ($CLAUDE_CODE_MCP_SERVER_URL), else $HISTER_MCP_URL; with neither
