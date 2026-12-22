@@ -131,9 +131,12 @@ def http_checks(data, tok, password, rtok="", denv=None):
     st3, b3, _ = http("GET", L(19201, "/api/search?q=quillwort"), headers=bearer)
     n_work = (b2 or {}).get("total") if isinstance(b2, dict) else None
     n_default = (b3 or {}).get("total") if isinstance(b3, dict) else None
-    record("Kura: three vaults (work private); the private note is found in work only",
-           vaults == {"personal": False, "team": False, "work": True} and n_work == 1 and n_default == 0,
-           "vaults %s; 'quillwort' in work %s, in the default %s" % (vaults, n_work, n_default))
+    st4, b4, _ = http("GET", L(19201, "/api/search?q=quillwort&vault=nope"), headers=bearer)
+    like = lambda b, name: str((b or {}).get("error") if isinstance(b, dict) else b).replace(name, "NAME")   # noqa: E731
+    record("Kura: a token sees the default and the shared vault; the private one answers it like one that isn't there",
+           vaults == {"personal": False, "team": False} and st2 == st4 == 400 and like(b2, "work") == like(b4, "nope")
+           and n_work is None and n_default == 0,
+           "vaults %s; vault=work HTTP %s, vault=nope HTTP %s; 'quillwort' in the default %s" % (vaults, st2, st4, n_default))
 
     st, body, _ = http("GET", L(19203, "/api/cards"), headers=bearer)
     cards = body.get("cards", body) if isinstance(body, dict) else body if isinstance(body, list) else []
@@ -316,6 +319,16 @@ def room_session_checks(data, password, tok, rtok, denv):
     record("room sessions: the code works once (a replay is refused and makes no cookie); the new cookie opens Kura",
            st_ok == 200 and st_replay == 401 and not again, "Kura with the cookie %s; replay HTTP %s, cookie %s" % (
                st_ok, st_replay, bool(again)))
+    # the owner in a browser reads every vault (a token doesn't: above)
+    _, body, _ = http("GET", L(19201, "/api/vaults"), headers=k)
+    vaults = {v["name"]: v.get("private") for v in (body or {}).get("vaults", [])} if isinstance(body, dict) else {}
+    found = {}
+    for where, query in (("work", "&vault=work"), ("the default", "")):
+        _, body, _ = http("GET", L(19201, "/api/search?q=quillwort" + query), headers=k)
+        found[where] = body.get("total") if isinstance(body, dict) else None
+    record("Kura: three vaults for the owner's browser (work private); the private note is found in work only",
+           vaults == {"personal": False, "team": False, "work": True} and found == {"work": 1, "the default": 0},
+           "vaults %s; 'quillwort' in %s" % (vaults, found))
     # bound to its room and to this browser's nonce
     n = nonce()
     _, code = trip("kura", n)
