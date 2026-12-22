@@ -1952,6 +1952,35 @@ class ShellPagesTest(unittest.TestCase):
                      ".tabbar > details > .menu { top: auto; bottom: calc(100% + 14px); right: 0; }"):
             self.assertIn(rule, css)
 
+    def test_a_finger_gets_room(self):
+        """v0.44.3 (a review on an iPhone): on a touch screen, upright or on its side, Settings' fields are 16px (under that
+        iOS zooms the page on focus), a header tab and a row of a Rooms menu are 44px to tap, Sign Out stands apart from Settings, and a menu taller
+        than the screen scrolls. A mouse keeps the dense menu."""
+        with open(os.path.join(ROOT, "ui", "machiya.css"), encoding="utf-8") as f:
+            css = f.read()
+        touch = css.split("@media (max-width: 760px), (pointer: coarse) {", 1)[1].split("\n}", 1)[0]
+        for rule in ('.settings select, .settings input[type="text"], .settings input[type="url"] { font-size: 16px; }',
+                     ".rooms .menu form.signout button { min-height: 44px; }",
+                     '.nav a::after { content: ""; position: absolute; inset: -9px 0; }',
+                     ".rooms .menu hr:has(+ form.signout) { margin-block: 14px; }",
+                     ".tabbar > details > .menu { max-height: calc(100dvh - 116px - var(--sat) - var(--sab)); }"):
+            self.assertIn(rule, touch)
+        self.assertRegex(touch, r"\.rooms \.menu a, [^{]*\.tabsheet \.menu b \{ min-height: 44px; \}")
+        self.assertRegex(touch, r"\.rooms \.menu, \.tabsheet \.menu \{ max-height: calc\(100dvh [^}]*overflow-y: auto;")
+        for later in (".settings select,", ".rooms .menu form.signout button {"):       # it comes after what it changes
+            self.assertLess(css.index(later), css.index("(pointer: coarse)"), later)
+        self.assertNotIn("min-height: 44px", css.split("@media (max-width: 760px), (pointer: coarse)")[0].split(".rooms .menu a,")[1].split("}")[0])
+
+    def test_the_back_button_is_one_quiet_arrow(self):
+        """v0.44.3: the installed app's Back (a <button class="back"> each room's script puts into .topbar) is drawn here,
+        for every room; Konbini had no rule of its own and drew it as a solid blue button. The selector outweighs a room's
+        own rule for every button, in a stylesheet that loads later."""
+        import re
+        with open(os.path.join(ROOT, "ui", "machiya.css"), encoding="utf-8") as f:
+            rule = re.search(r"\n\.topbar > \.back \{([^}]*)\}", f.read()).group(1)
+        for part in ("border: 0", "background: transparent", "color: var(--fg)", "font-size: 26px", "padding: 0 0 3px"):
+            self.assertIn(part, rule)
+
     def test_who_is_signed_in(self):
         links = {"kura": "https://k", "niwa": "https://n"}
         head = self.shell.header("kura", [], "", links, who="me<")
