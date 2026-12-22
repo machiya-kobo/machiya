@@ -7,7 +7,9 @@ import re
 import stat
 import time
 
-from .front import FRONT_RE, PHONE_CONFLICT, _str, note_front, tags_of
+from .front import FRONT_RE, PHONE_CONFLICT, _str, broken_front, note_front, tags_of
+from .limits import MAX_NOTE
+from .regions import sub_outside_code, visible
 
 STAGES = [("evergreen", "Evergreen", "green"), ("budding", "Budding", "teal"), ("seedling", "Seedling", "yellow")]
 STAGE_MARK = {"evergreen": "[E]", "budding": "[B]", "seedling": "[S]"}
@@ -15,21 +17,47 @@ CONFIDENCE = ("certain", "likely", "possible", "speculative")
 TYPES = [("note", "Notes"), ("project", "Projects"), ("idea", "Ideas"), ("map", "Maps"), ("log", "Logs")]
 SKIP_DIRS = ("Templates",)         # besides dot directories
 
-LINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]+)(#[^\]|]*)?(?:\|([^\]]+))?\]\]")
+LINK_RE = re.compile(r"(?<!!)\[\[([^\]|#]{1,512}+)(#[^\]|]{0,1024}+)?(?:\|([^\]]{1,1024}+))?\]\]")   # v0.44: WIKILINK_RE's note
 
 
 def e(text):
     return html.escape(str(text or ""), quote=True)
 
 
-def read_notes(root):
+def shown(rel):
+    """A path as text any log or JSON answer takes (v0.44): bytes that aren't UTF-8 are written \\xNN."""
+    return os.fsencode(rel).decode("utf-8", "backslashreplace")
+
+
+def for_log(rel):
+    """shown(), on one line (v0.44.1): a line break or another control character in a file's name is written as an
+    escape, so a name can't make a log line of its own."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in shown(rel))
+
+
+UNREADABLE_FRONT = "its frontmatter can't be read; shown without it"
+BAD_NAME = "left out: its name isn't UTF-8"
+BIG = "left out: it is larger than %d bytes" % MAX_NOTE
+
+
+def good_name(rel):
+    """Can this path be written in a page or a link (v0.44)? One whose bytes aren't UTF-8 can't."""
+    return rel.isascii() or shown(rel) == rel
+
+
+def read_notes(root, skipped=None):
     """(rel, frontmatter, text) for every .md under root: dot directories and Templates/ skipped, sync-tool conflict copies left out, frontmatter {} when missing. os.walk order, unsorted: the first note seen wins a
     wikilink name (Vault.by_name), so callers must not reorder it.
 
     Symlinks are never followed (v0.22, KURA-2): a symlinked note is skipped (os.walk already doesn't descend into a
     symlinked folder), and the file is opened with O_NOFOLLOW, so a committed `x.md -> /proc/self/environ` reads
-    nothing."""
+    nothing.
+
+    One bad note never stops the rest (v0.44): a note whose frontmatter block can't be used is returned with {} (as
+    before) and a note that fails altogether is left out. Both are logged by path, once for as long as the reason stands,
+    and put in `skipped` ({path: reason}) when the caller passes a dict, for its status."""
     out, was, now = [], _READ.get(os.path.abspath(root), {}), {}
+    skipped = {} if skipped is None else skipped
     racy_after = time.time_ns() - RACY_NS
     for dirpath, dirnames, filenames in os.walk(root):
         dirnames[:] = [d for d in dirnames if not d.startswith(".") and d not in SKIP_DIRS]
@@ -43,23 +71,40 @@ def read_notes(root):
                 if not stat.S_ISREG(st.st_mode):        # a symlink or not a file: read_file would refuse it too
                     continue
                 key = (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
+                rel = os.path.relpath(full, root)
                 hit = was.get(full)
                 if hit and hit[0] == key:
-                    fm, text = hit[1], hit[2]
+                    fm, text, why = hit[1:]
                 else:
-                    text = read_file(full)
-                    if text is None:
-                        continue
-                    fm = note_front(text) or {}
+                    why = BAD_NAME if not good_name(rel) else BIG if st.st_size > MAX_NOTE else ""
+                    fm, text, why = ({}, None, why) if why else _read_note(full)
+                    if why and not (hit and hit[3] == why):
+                        print("vault: %s: %s" % (for_log(rel), why), flush=True)
                 # a file changed this close to now could change again within the same timestamp tick, unseen: read
                 # it again next time (git's "racy" rule)
-                now[full] = (None if max(st.st_mtime_ns, st.st_ctime_ns) >= racy_after else key, fm, text)
-                out.append((os.path.relpath(full, root), copy.deepcopy(fm), text))
+                racy = max(st.st_mtime_ns, st.st_ctime_ns) >= racy_after
+                now[full] = (None if racy or text is None else key, fm, text, why)
+                if why:
+                    skipped[shown(rel)] = why
+                if text is not None:
+                    out.append((rel, copy.deepcopy(fm), text))
     _READ[os.path.abspath(root)] = now
     return out
 
 
-# v0.28: what read_notes last read under each root, by file: (stat key, frontmatter, text). A file whose device, inode,
+def _read_note(full):
+    """(frontmatter, text, why): why is "" for a good note; text is None for one to leave out."""
+    try:
+        text = read_file(full)
+        if text is None:
+            return {}, None, "left out: the file can't be opened"
+        fm = note_front(text)
+        return fm or {}, text, UNREADABLE_FRONT if fm is None and broken_front(text) else ""
+    except Exception as x:
+        return {}, None, "left out: it can't be read (%s)" % type(x).__name__
+
+
+# v0.28: what read_notes last read under each root, by file: (stat key, frontmatter, text, why). A file whose device, inode,
 # size, modification and change times are all unchanged isn't read or parsed again (the change time can't be set back
 # by a tool that keeps the modification time). Each call replaces its root's entry, so a deleted note drops out.
 # File timestamps come from a coarse clock (a few milliseconds a tick), so a file changed within RACY_NS of a read
@@ -176,9 +221,18 @@ def relative(value, today=None):
 PARA_SKIP = ("|", "<!--", "- ", "* ", "#", ">", "!", "```", "**Status", "**Host")
 
 
+def no_comments(text):
+    """text without its closed <!-- comments --> (v0.44: read once, however many are never closed)."""
+    out, at = [], 0
+    while (start := text.find("<!--", at)) >= 0 and (end := text.find("-->", start + 4)) >= 0:
+        out.append(text[at:start])
+        at = end + 3
+    return "".join(out) + text[at:]
+
+
 def first_paragraph(text, limit=160):
-    body = FRONT_RE.sub("", text, count=1)
-    body = re.sub(r"<!--.*?-->", "", body, flags=re.S)
+    """The first paragraph of prose, for a description (v0.44: without what an Obsidian %% comment %% hides)."""
+    body = no_comments(visible(FRONT_RE.sub("", text, count=1)))
     fence = False
     for para in re.split(r"\n\s*\n", body):
         lines = []
@@ -191,7 +245,7 @@ def first_paragraph(text, limit=160):
             lines.append(l.strip())
         if lines:
             t = " ".join(lines)
-            t = LINK_RE.sub(lambda m: (m.group(3) or m.group(1)).split("/")[-1], t)
+            t = sub_outside_code(LINK_RE, lambda m: (m.group(3) or m.group(1)).split("/")[-1], t)
             t = re.sub(r"[*_`]", "", t).strip().rstrip(",;: ")
             if len(t) < 24 and (lines[0].startswith("**") or ":" in t or not t.endswith(".")) and len(lines) == 1:
                 continue  # a bold label or a field line, not prose

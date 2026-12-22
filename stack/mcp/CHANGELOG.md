@@ -1,5 +1,12 @@
 # Changelog: machiya-mcp
 
+## 0.14.1
+
+- vaultkit 0.43.1 → 0.44.1. The tools and their answers have the same shape. What it changes here:
+  - **`notes_update` in `frontmatter` mode changes only the fields asked for, or nothing.** It finds a field where the YAML parser says it is (a quoted key, one written twice, a list that isn't indented), and refuses an edit that would change anything else.
+  - **A write that meets someone else's edit keeps every byte it doesn't change** when it is put on top of theirs: line ends, and text that isn't UTF-8.
+- The image's Python base is re-pinned to today's digest.
+
 ## 0.14.0
 
 - **`notes_update` edits an existing note whatever its name.** The name rule (letters, digits, spaces and `- _ . ( ) & ' , !`) is now for new notes only: the board names a card's note after its title, so a card with `+` or an accent in its title got a note that `notes_update` refused. The path is checked before the write clone pulls and again after, so a note the board pushed a moment ago is found; a name the rule refuses must exist. Every other check stays (length, no leading `/`, backslash, control characters, no empty, `.`, `..` or hidden part, `.md`, `CLAUDE.md`, the never-write rules, symlinks). `notes_create` keeps the rule.

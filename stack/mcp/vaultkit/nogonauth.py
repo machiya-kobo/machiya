@@ -21,7 +21,8 @@ off). The order of checks, first match decides:
    loop guard's page links to the plain sign-in page;
 4. unavailable (the helper or Nogon unreachable, a 5xx, or user handling off): with `<P>_AUTH_FALLBACK=tailscale` a
    Tailscale-User-Login in `<P>_USERS` is admitted as the owner, with a banner and nothing cached; with `none` (Kura)
-   the answer is 503.
+   the answer is 503. Only for a browser (v0.44): a request with this room's own cookie, or with no credential. One
+   that presents a token or an id (a header, or the legacy cookie) gets the 503.
 
 "Signed out" (the helper's 401) never falls back: only "nobody answered" does. A Nogon username outside
 `<P>_NOGON_USERS` is a 403 (OAuth creates other accounts on its own), never a fallback and never a redirect.
@@ -253,14 +254,17 @@ class Result:
         is in `cookies`, and respond() always answers 302.
     signin: the helper's sign-in address for this page (for the API's 401 JSON and the "Sign in" link).
     banner: show the fallback banner (BANNER_TEXT).
-    actor: for the log: nogon:<u>, app:<u>, token:<u> or fallback:<login>.
+    actor: for the log: nogon:<u>, app:<u>, token:<u> or fallback:<login>. v0.44: principal.label is the token's own
+        name, when the helper's answer has it, and principal.at_browser says whether a person signed in at a browser.
     prefs: the account's shared preferences ({"theme", "palette", "text_size", "apps_hidden"}, as the helper's check
         said, up to 30 s old), for a first render without cookies (shell.prefs(cookies, account=result.prefs)); {}
-        when there is no account (the fallback, Tailscale only) or the helper didn't say."""
+        when there is no account (the fallback, Tailscale only) or the helper didn't say.
+    from_cookie: v0.44: the credential came in a cookie, whatever its kind. A room's same-origin check on writes asks
+        this, not via: a browser sends its cookies with other sites' requests too."""
 
     def __init__(self, principal=None, status=200, reason=OK, cookies=(), location=None, signin="", banner=False,
-                 actor="", error="", prefs=None):
-        self.principal, self.status, self.reason = principal, status, reason
+                 actor="", error="", prefs=None, from_cookie=False):
+        self.principal, self.status, self.reason, self.from_cookie = principal, status, reason, from_cookie
         self.cookies, self.location, self.signin = list(cookies), location, signin
         self.banner, self.actor, self.error = banner, actor, error
         self.prefs = dict(prefs or {})
@@ -520,7 +524,8 @@ class NogonAuth:
     # -- asking the helper
 
     def check(self, kind, value):
-        """-> ("ok", username, user_id, shared prefs) | ("out",) | ("off",) | ("down",), cached."""
+        """-> ("ok", username, user_id, shared prefs, a token's label, the credential's kind as the helper says it, ""
+        when it doesn't) | ("out",) | ("off",) | ("down",), cached."""
         key = self._key(kind, value)
         hit = self._cached(key)
         if hit is not None:
@@ -539,7 +544,9 @@ class NogonAuth:
         wrong_room = kind == "room" and isinstance(data, dict) and data.get("room") not in self.audiences
         if status == 200 and isinstance(data, dict) and isinstance(data.get("username"), str) and data["username"] \
                 and not wrong_room:
-            outcome, ttl = ("ok", data["username"], data.get("user_id"), vprefs.shared_only(data.get("prefs"))), TTL_OK
+            outcome, ttl = ("ok", data["username"], data.get("user_id"), vprefs.shared_only(data.get("prefs")),
+                            data.get("label", "") if kind in ("token", "rtoken") else "",
+                            data["kind"] if isinstance(data.get("kind"), str) else ""), TTL_OK
         elif status in (400, 401, 403) or (status == 200 and wrong_room):
             reason = data.get("reason") if isinstance(data, dict) else None
             outcome, ttl = ("out", "wrong-room" if wrong_room else reason if reason in REFUSED_TEXT else ""), TTL_OUT
@@ -599,18 +606,36 @@ class NogonAuth:
         outcome = self.check(kind, value)
         if outcome[0] == "ok":
             username = outcome[1]
-            via = "token" if kind in ("token", "rtoken") else ("nogon" if from_cookie else "app")   # 0.41: was "hister"
+            via = self._via(kind, from_cookie, outcome[5])
             cookies = [self.host_cookie(self.try_cookie, "", 0)] if guard_set else []
             if username not in self.users:
                 return Result(None, 403, NOT_ALLOWED, cookies, actor="%s:%s" % (via, username))
-            p = Principal(username, "person", owner=True, via=via, uid=self.uid_for(username))
-            return Result(p, 200, OK, cookies, actor="%s:%s" % (via, username),
-                          prefs=outcome[3] if len(outcome) > 3 else None)
+            p = Principal(username, "person", owner=True, via=via, uid=self.uid_for(username), label=outcome[4])
+            return Result(p, 200, OK, cookies, actor="%s:%s" % (via, username), prefs=outcome[3],
+                          from_cookie=from_cookie)
         if outcome[0] == "out":
             res = self._signed_out(is_page, path, guard_set, from_cookie, headers)
             res.error = outcome[1] if len(outcome) > 1 else ""
             return res
-        return self._unavailable(headers, UNAVAILABLE)
+        if kind == "room" and from_cookie:          # this room's own cookie: a browser, so the tailnet login may do
+            return self._unavailable(headers, UNAVAILABLE)
+        # v0.44: anything else that nobody can check now is refused, never passed over for the tailnet login: a token,
+        # an app's id, and an id in the legacy shared cookie, which could be an app's
+        return Result(None, 503, UNAVAILABLE, signin=self.signin_location("/"),
+                      actor="token:-" if kind in ("token", "rtoken") else "app:-")
+
+    @staticmethod
+    def _via(kind, from_cookie, said):
+        """Principal.via for a good credential: "nogon" (a browser), "app" or "token". v0.44: what the helper says the
+        credential is (`said`, its answer's kind) decides, not the place it was sent in. The room's own cookie holds a
+        room session, which only a browser's sign-in makes. An id in the legacy shared cookie is a browser's only when
+        the helper says so: one it doesn't name (an older helper) counts as an app's. Nothing sent in a header is ever
+        a browser."""
+        if kind in ("token", "rtoken") or said in ("token", "hister-token"):
+            return "token"
+        if from_cookie and (said == "browser" or kind == "room" and said in ("", "room")):
+            return "nogon"
+        return "app"
 
     def marked(self, headers):
         """This browser signed out here on purpose: no automatic sign-in from this room until the next sign-in."""
@@ -678,7 +703,7 @@ class NogonAuth:
                 max_age = ROOM_MAX_AGE
             session = data["session"]
             self._store(self._key("room", session), ("ok", data["username"], data.get("user_id"),
-                                                     vprefs.shared_only(data.get("prefs"))), TTL_OK)
+                                                     vprefs.shared_only(data.get("prefs")), "", "room"), TTL_OK)
             self._set_health(True)
             cookies = [self.host_cookie(self.room_cookie, session, max_age)] + done \
                 + [self.host_cookie(self.out_cookie, "", 0)]
@@ -763,7 +788,8 @@ class NogonAuth:
             one with Bearer or X-Access-Token is a client's, as for every API;
           - If-None-Match goes along (304), the answer comes back as it is (the contract's JSON, ETag "<rev>");
           - the helper unreachable or failing: 503 {"error": "preferences unavailable"}; signed out there: 401 with
-            the sign-in address. The body never reaches a log."""
+            the sign-in address; a write the helper refuses for this credential (nogon-login 0.13: a token's or an
+            app's): 403, and it stays signed in. The body never reaches a log."""
         from . import signin as vsignin             # signin imports shell; nogonauth stays importable on its own
         if self.standalone:
             return None
@@ -809,7 +835,7 @@ class NogonAuth:
             if method == "PUT":                     # the first render's copy follows at once on this room
                 self._new_prefs(kind, value, parsed["prefs"])
             return vsignin.prefs_answer(200, parsed["rev"], parsed["prefs"], parsed.get("updated") or {})
-        if status in (400, 413, 415) and isinstance(parsed, dict):
+        if status in (400, 403, 413, 415) and isinstance(parsed, dict):     # 403 (v0.44): this credential only reads
             return vsignin._json(status, {"error": str(parsed.get("error") or "refused")[:300]})
         if status in (401, 403):
             self.forget(kind, value)
@@ -821,7 +847,7 @@ class NogonAuth:
         with self.lock:
             hit = self.cache.get(key)
             if hit and hit[1][0] == "ok":
-                self.cache[key] = (hit[0], hit[1][:3] + (vprefs.shared_only(prefs),))
+                self.cache[key] = (hit[0], hit[1][:3] + (vprefs.shared_only(prefs),) + hit[1][4:])
 
     # -- default answers (a room may use its own pages instead)
 
@@ -906,7 +932,7 @@ class TokenGate:
                 status, data = None, None
             if status == 200 and isinstance(data, dict) and isinstance(data.get("username"), str) \
                     and data["username"] and data.get("kind") == "token":
-                outcome, ttl = ("ok", data["username"]), TTL_OK
+                outcome, ttl = ("ok", data["username"], data.get("label", "")), TTL_OK
             elif status in (400, 401, 403) or status == 200:
                 outcome, ttl = ("out", data.get("reason", "") if isinstance(data, dict) else ""), TTL_OUT
             else:
@@ -918,7 +944,8 @@ class TokenGate:
         if outcome[0] == "ok":
             if outcome[1] not in self.users:
                 return Result(None, 403, NOT_ALLOWED, actor="token:" + outcome[1])
-            return Result(Principal(outcome[1], "person", owner=True, via="token"), 200, OK, actor="token:" + outcome[1])
+            return Result(Principal(outcome[1], "person", owner=True, via="token", label=outcome[2]), 200, OK,
+                          actor="token:" + outcome[1])
         if outcome[0] == "out":
             return Result(None, 401, SIGNED_OUT, actor="token:-", error=outcome[1] if outcome[1] in REFUSED_TEXT else "")
         return Result(None, 503, UNAVAILABLE, actor="token:-")
