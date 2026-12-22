@@ -1566,6 +1566,15 @@ class OddNamesTest(unittest.TestCase):
             for known in (v.notes, v.tended, v.assets, v.assets.values(), v.skipped, v.backlinks):
                 "".join(known).encode("utf-8")                       # nothing a page or a log can't write
 
+    def test_a_path_stays_on_its_log_line(self):
+        from vaultkit.notes import for_log
+        for rel in ("Projects/Widget.md", "caf\u00e9 \u753a\u5bb6.md", "it's \"so\".md"):
+            self.assertEqual(for_log(rel), rel)
+        for rel in ("a\nb.md", "a\r\x1b[2Jb.md", "a\u2028\x85b.md", "a\u202eb.md"):
+            self.assertEqual(for_log(rel), repr(rel)[1:-1])
+            self.assertEqual(len(for_log(rel).splitlines()), 1)
+        self.assertEqual(for_log("caf\udce9\n.md"), "caf\\xe9\\n.md")
+
     def test_a_failure_that_names_one_can_be_printed(self):
         from vaultkit.git import failure
         failure(["add", "caf\udce9.md"], ValueError("caf\udce9.md")).encode("utf-8")
@@ -1596,6 +1605,38 @@ class GitSyncTest(unittest.TestCase):
             text = f.read()
         with open(path, "w") as f:
             f.write(fn(text))
+
+    def test_a_name_cannot_forge_a_log_line(self):
+        """v0.44.1: every line about a note starts with its own path, whatever the file is called."""
+        import contextlib
+        import io
+        from unittest import mock
+        from vaultkit import limits, vault
+        forged = "x\nvault: Other.md: made up"
+        with tempfile.TemporaryDirectory() as tmp:
+            names = [forged + end for end in (" front.md", " index.md", " large.md")]
+            try:
+                for name, text in zip(names, ("---\nd: 2024-02-30\n---\n", "a\n", "a" * (limits.MAX_RENDER + 1))):
+                    with open(os.path.join(tmp, name), "w") as f:
+                        f.write(text)
+            except OSError:
+                self.skipTest("this file system takes no line break in a name")
+            real = vault.Note
+
+            def note(rel, fm, text):
+                if rel == names[1]:
+                    raise KeyError("made up")
+                return real(rel, fm, text)
+            v = vaultkit.Vault(tmp, git=lambda *a: "")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out), mock.patch.object(vault, "Note", note):
+                v.index()
+                self.assertEqual(v.render(v.notes[names[2]], ""), limits.TOO_LARGE)
+        lines = out.getvalue().splitlines()
+        self.assertEqual(len(lines), 3)
+        for name in names:
+            self.assertEqual(sum(line.startswith("vault: %s: " % name.replace("\n", "\\n")) for line in lines), 1, lines)
+        self.assertEqual(set(v.skipped), set(names[:2]))                 # as they are: a page or JSON escapes them itself
 
     def test_commit_push(self):
         self.edit(self.ours, "Projects/Widget.md", lambda t: vaultkit.edit_front(t, {"growth": "evergreen"}))
@@ -1640,6 +1681,28 @@ class GitSyncTest(unittest.TestCase):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         with open(path, "wb") as f:
             f.write(data)
+
+    def test_a_replayed_name_stays_on_its_log_line(self):
+        """v0.44.1: a line break in a file name doesn't start a line of its own."""
+        import contextlib
+        import io
+        name = "personal/x\nsync: made up.md"
+        try:
+            self.raw(self.theirs, name, b"theirs\n")
+        except OSError:
+            self.skipTest("this file system takes no line break in a name")
+        git(self.theirs, "add", "-A")
+        git(self.theirs, "commit", "-qm", "theirs")
+        git(self.theirs, "push", "-q")
+        self.raw(self.ours, name, b"ours\n")
+        self.sync.touch("add x")
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            self.sync.commit()
+            self.assertTrue(self.sync.pull())
+        lines = out.getvalue().splitlines()
+        self.assertIn("sync: replay: personal/x\\nsync: made up.md: created on both sides; kept upstream", lines)
+        self.assertEqual([line for line in lines if line.startswith("sync: made up")], [])
 
     def test_a_replay_keeps_every_byte_it_does_not_change(self):
         """v0.44: CRLF line ends, bytes that aren't UTF-8 and a U+2028 inside a JSON string come through a replay."""
