@@ -9,6 +9,7 @@ import sys
 import tempfile
 import unittest
 from datetime import date
+from unittest import mock
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -16,6 +17,7 @@ import mcp                      # noqa: E402,F401  (puts vaultkit on the path)
 import notes_writer             # noqa: E402
 from rooms import ToolError     # noqa: E402
 from textver import text_version  # noqa: E402
+from vaultkit.notes import read_file  # noqa: E402
 import test_mcp as T            # noqa: E402
 
 GIT_ENV = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@x", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@x")
@@ -411,7 +413,7 @@ class Update(Base):
         git(self.repo, "add", "-A")
         git(self.repo, "commit", "-q", "-m", "crlf")
         self.update("Notes/Table.md", "append", text="| 5 | 6 |", join="line")
-        self.assertNotIn("\r", self.read("Notes/Table.md"))
+        self.assertEqual(self.read("Notes/Table.md"), SEED["Notes/Table.md"].replace("\n", "\r\n") + "| 5 | 6 |\r\n")      # 0.14.2: kept
 
     def test_a_conflicting_concurrent_edit_is_reported_not_silently_lost(self):
         v = text_version(self.read(self.EX))
@@ -675,6 +677,271 @@ class BoardNames(Base):
                     "Templates/Odd + one.md", "Notes/CLAUDE.md", "Projects/Phone\n+ x.md", "Projects/" + "+" * 200 + ".md"):
             self.refused(lambda bad=bad: self.w.update(bad, "0" * 12, "append", "t", text="x"), "")
         self.assertEqual(self.read("Templates/Odd + one.md"), self.TEXT)
+
+
+class Bytes(Base):
+    """A note's bytes as they are on disk and in the repository: read() and the tests above see text."""
+    EX = "Notes/Existing.md"
+
+    def raw(self, rel):
+        with open(self.w.path_of(rel), "rb") as f:
+            return f.read()
+
+    def pushed_raw(self, rel):
+        return subprocess.run(["git", "-C", self.origin, "show", "HEAD:personal/" + rel], check=True, capture_output=True).stdout
+
+    def other_push_raw(self, rel, data):
+        git(self.other, "pull", "-q", "--ff-only")
+        with open(os.path.join(self.other, "personal", rel), "wb") as f:
+            f.write(data)
+        git(self.other, "commit", "-q", "-a", "--allow-empty", "-m", "other edit")
+        git(self.other, "push", "-q", "origin", "HEAD")
+
+    def kura_version(self, rel):
+        """The version notes_read gives: of the text Kura serves, read as Kura reads it."""
+        return text_version(read_file(self.w.path_of(rel)))
+
+    def seed_raw(self, rel, data):
+        self.other_push_raw(rel, data)
+        self.w.ready()
+        self.assertEqual(self.raw(rel), data)
+
+    def edit(self, rel, mode, **kw):
+        return self.w.update(rel, self.kura_version(rel), mode, "t", **kw)
+
+
+class LineEnds(Bytes):
+    """0.14.2: a note keeps its line ends, and text added to it takes them."""
+    MODES = (("append", dict(text="One\nTwo")), ("append", dict(text="One\r\nTwo\rThree", join="line")),
+             ("replace_section", dict(heading="Overview", text="New\n\noverview.")),
+             ("replace_section", dict(heading="Fresh", text="Made.", create_if_missing=True)),
+             ("replace_body", dict(text="# New\n\nAll new.", confirm=True)),
+             ("frontmatter", dict(summary="New summary", status="draft", tags_add=["type/log"], tags_remove=["topic/python"])))
+
+    def test_every_mode_writes_the_same_text_with_the_notes_own_line_ends(self):
+        lf = SEED[self.EX].encode()
+        for mode, kw in self.MODES:
+            with self.subTest(mode=mode, **kw):
+                self.seed_raw(self.EX, lf)
+                self.edit(self.EX, mode, **kw)
+                want = self.raw(self.EX)
+                self.assertNotIn(b"\r", want)
+                for end in (b"\r\n", b"\r"):                # a lone CR: Kura and the checks here read it as a line end too
+                    self.seed_raw(self.EX, lf.replace(b"\n", end))
+                    r = self.edit(self.EX, mode, **kw)
+                    self.assertEqual(self.raw(self.EX), want.replace(b"\n", end))
+                    self.assertEqual(self.pushed_raw(self.EX), self.raw(self.EX))
+                    self.assertEqual(r["version"], self.kura_version(self.EX))
+                    self.assertEqual(set(r), {"path", "commit", "pushed", "version", "changed", "mode"})
+
+    def test_mixed_line_ends_untouched_lines_stay_and_new_ones_take_the_most_common(self):
+        head = b'---\r\ntitle: T\ncreated: 2026-09-01\r\ntags:\n  - type/reference\r\n  - area/tools\nstatus: active\r\nsummary: "s"\n---\r\n'
+        body = b"\n# T\r\n\r\nOne.\nTwo.\r\n\r\n## Log\n\r\nOld.\n\r\n## Rest\n\nEnd.\r\n"
+        self.seed_raw(self.EX, head + body)
+        self.edit(self.EX, "append", text="More\nlines.")
+        self.assertEqual(self.raw(self.EX), head + body + b"\r\nMore\r\nlines.\r\n")
+        self.seed_raw(self.EX, head + body)
+        self.edit(self.EX, "replace_section", heading="Log", text="New.")
+        self.assertEqual(self.raw(self.EX), head + body.replace(b"Old.\n", b"New.\r\n"))
+        self.seed_raw(self.EX, head + body)
+        self.edit(self.EX, "frontmatter", summary="New", tags_add=["type/log"])
+        self.assertEqual(self.raw(self.EX), head.replace(b'summary: "s"\n', b"summary: New\r\n")
+                         .replace(b"  - area/tools\n", b"  - area/tools\n  - type/log\r\n") + body)
+
+    def test_no_line_is_lost_where_two_kinds_of_end_meet(self):
+        raw, new = "a\rold\n\nb\n", "a\n\nb\n"
+        self.assertEqual(notes_writer.with_ends(raw, new), "a\n\nb\n")           # not a CR LF b: that is one line end
+        self.assertEqual(notes_writer.with_ends("a\r\rold\n\nb\n", "a\n\n\nb\n"), "a\n\n\nb\n")
+
+    def test_a_crlf_note_that_would_not_change_is_not_written(self):
+        crlf = SEED[self.EX].replace("\n", "\r\n").encode()
+        self.seed_raw(self.EX, crlf)
+        head = self.w.sync.head()
+        self.assertFalse(self.edit(self.EX, "frontmatter", tags_add=["topic/python"], status="active")["changed"])
+        self.assertFalse(self.edit(self.EX, "replace_body", text=SEED[self.EX].split("---\n", 2)[2], confirm=True)["changed"])
+        self.assertEqual((self.w.sync.head(), self.raw(self.EX)), (head, crlf))
+
+    def test_a_failed_commit_puts_the_bytes_back(self):
+        data = SEED[self.EX].replace("\n", "\r\n").encode() + b"caf\xe9\n"
+        self.seed_raw(self.EX, data)
+        hook = os.path.join(self.repo, ".git", "hooks", "pre-commit")
+        with open(hook, "w") as f:
+            f.write("#!/bin/sh\nexit 1\n")
+        os.chmod(hook, 0o755)
+        self.refused(lambda: self.edit(self.EX, "append", text="Lost."), "could not be committed")
+        self.assertEqual(self.raw(self.EX), data)
+        self.assertFalse(self.w.sync.dirty())
+
+    def test_the_checks_see_a_note_whatever_its_line_ends(self):
+        for end in (b"\r\n", b"\r"):
+            for rel in ("Garden/Pub.md", "Projects/Card.md", "Notes/Synced.md"):
+                self.seed_raw(rel, SEED[rel].encode().replace(b"\n", end))
+            self.refused(lambda: self.edit("Garden/Pub.md", "append", text="x"), "published", owner=True)
+            self.refused(lambda: self.edit("Projects/Card.md", "frontmatter", tags_add=["topic/python"]), "board card")
+            self.refused(lambda: self.edit("Notes/Synced.md", "replace_section", heading="Log", text="x"), "list-sync")
+            self.refused(lambda: self.edit("Notes/Synced.md", "replace_body", text="x", confirm=True), "list-sync")
+            self.seed_raw(self.EX, b"Just text." + end)
+            block = "---\ntitle: x\npublish: true\n---\n\nNow public.".replace("\n", end.decode())
+            self.refused(lambda: self.edit(self.EX, "replace_body", text=block, confirm=True), "frontmatter")
+            self.refused(lambda: self.edit(self.EX, "append", text="a%s<<<<<<< HEAD%sb" % (end.decode(), end.decode())), "conflict marker")
+            self.refused(lambda: self.create(body=block), "frontmatter")
+
+    def test_a_new_note_has_plain_line_ends_and_no_false_conflict(self):
+        r = self.create(body="One.\r\nTwo.\rThree.")
+        self.assertNotIn("conflict", r)
+        self.assertTrue(self.raw("Inbox/New Note.md").endswith(b"One.\nTwo.\nThree.\n"))
+
+    def test_text_that_is_not_utf8(self):
+        data = SEED[self.EX].encode() + b"\ncaf\xe9 \xff\xfe\n"
+        self.seed_raw(self.EX, data)
+        r = self.edit(self.EX, "append", text="More.")
+        self.assertEqual(self.raw(self.EX), data + b"\nMore.\n")
+        self.assertEqual(r["version"], self.kura_version(self.EX))
+        for kw in (dict(mode="append", text="x \udce9"), dict(mode="frontmatter", summary="x \udce9"),       # never written from here
+                   dict(mode="replace_section", heading="New \udce9", text="x", create_if_missing=True)):
+            self.refused(lambda kw=kw: self.edit(self.EX, **kw), "isn't valid Unicode")
+        self.refused(lambda: self.create(body="x \ud800"), "isn't valid Unicode")
+
+
+class SomeoneElseToo(Bytes):
+    """0.14.2: another edit of the same note lands between our pull and our push. The answer says what became of ours."""
+
+    def race(self, theirs, mode, **kw):
+        v = self.kura_version(self.EX)
+        if theirs is not None:
+            self.other_push_raw(self.EX, theirs)
+        with mock.patch.object(self.w, "ready", lambda: None):
+            r = self.w.update(self.EX, v, mode, "t", **kw)
+        self.assertTrue(r["pushed"] and r["changed"])
+        self.assertEqual(self.pushed_raw(self.EX), self.raw(self.EX))
+        self.assertEqual(r["version"], self.kura_version(self.EX))           # good for the next update
+        return r
+
+    SEEDED = SEED[Bytes.EX].encode()
+
+    def test_their_text_that_is_not_utf8(self):
+        theirs = self.SEEDED.replace(b"Two.", b"caf\xe9")
+        r = self.race(theirs, "frontmatter", summary="Ours")
+        self.assertEqual(self.raw(self.EX), theirs.replace(b'summary: "s"', b"summary: Ours"))
+        self.assertIn("your change landed", r["merged"])
+        self.assertNotIn("conflict", r)
+        self.assertTrue(self.edit(self.EX, "append", text="Again.")["pushed"])
+
+    def test_both_edits_kept(self):
+        near = self.SEEDED.replace(b"---\n\n# Existing", b"---\n\n# Existing, theirs")       # git can't merge it: vaultkit does
+        far = self.SEEDED.replace(b"- a\n", b"- a, theirs\n")                                # git merges it
+        for theirs in (near, far):
+            self.seed_raw(self.EX, self.SEEDED)
+            r = self.race(theirs, "frontmatter", summary="Ours")
+            self.assertEqual(self.raw(self.EX), theirs.replace(b'summary: "s"', b"summary: Ours"))
+            self.assertIn("theirs was merged in", r["merged"])
+            self.assertNotIn("conflict", r)
+            self.assertNotIn("replaced", r)
+
+    def test_an_append_beside_an_edit_higher_up(self):
+        theirs = self.SEEDED.replace(b"One.", b"One, theirs.")
+        r = self.race(theirs, "append", text="Ours.")
+        self.assertEqual(self.raw(self.EX), theirs + b"\nOurs.\n")
+        self.assertIn("your change landed", r["merged"])
+        self.assertNotIn("conflict", r)
+
+    def test_tags_from_both(self):
+        theirs = self.SEEDED.replace(b"  - topic/python\n", b"  - topic/python\n  - topic/other\n")
+        r = self.race(theirs, "frontmatter", tags_add=["type/log"], tags_remove=["topic/python"])
+        text = self.read(self.EX)
+        self.assertIn("tags:\n  - type/reference\n  - area/tools\n  - topic/other\n  - type/log\n", text)
+        self.assertIn("your change landed", r["merged"])
+        self.assertFalse({"conflict", "replaced"} & set(r))
+
+    def test_the_same_change_from_both_landed(self):
+        ours = self.SEEDED.replace(b"## Notes\n\nTwo.", b"## Notes\n\nTwo, ticked.")
+        r = self.race(ours.replace(b"One.", b"One, theirs."), "replace_section", heading="Notes",
+                      text="Two, ticked.\n\n```\n## Not a heading\n```")
+        self.assertNotIn("conflict", r)
+        self.assertIn("your change landed", r["merged"])
+        self.seed_raw(self.EX, self.SEEDED)
+        r = self.race(self.SEEDED + b"\nOurs.\n", "append", text="Ours.")
+        self.assertFalse({"conflict", "merged", "replaced"} & set(r))
+
+    def test_the_same_change_from_both_in_a_long_note(self):
+        long = self.SEEDED + b"".join(b"\n- [ ] item %d\n\nThe same line.\n" % i for i in range(150))
+        self.seed_raw(self.EX, long + b"\n## Last\n\nOpen.\n")
+        theirs = (long + b"\n## Last\n\nDone.\n").replace(b"- [ ] item 7\n", b"- [x] item 7\n")
+        r = self.race(theirs, "replace_section", heading="Last", text="Done.")
+        self.assertEqual(self.raw(self.EX), theirs)
+        self.assertNotIn("conflict", r)
+        self.assertIn("your change landed", r["merged"])
+
+    def test_merged_but_not_pushed_does_not_say_landed(self):
+        push, calls = self.w.sync.push, []
+
+        def push_once():                                    # the second push loses a race too
+            calls.append(1)
+            if len(calls) == 1:
+                push()
+        v = self.kura_version(self.EX)
+        self.other_push_raw(self.EX, self.SEEDED.replace(b"One.", b"One, theirs."))
+        with mock.patch.object(self.w, "ready", lambda: None), mock.patch.object(self.w.sync, "push", push_once):
+            r = self.w.update(self.EX, v, "append", "t", text="Ours.")
+        self.assertFalse(r["pushed"])
+        self.assertIn("not pushed yet", r["warning"])
+        self.assertNotIn("landed", r["merged"])
+        self.assertIn("your change is in the merged note", r["merged"])
+
+    def test_a_note_created_by_both_keeps_theirs_and_says_so(self):
+        path = os.path.join(self.other, "personal", "Inbox", "New Note.md")
+        with open(path, "w") as f:
+            f.write("# Theirs\n")
+        git(self.other, "add", "-A")
+        git(self.other, "commit", "-q", "-m", "theirs")
+        git(self.other, "push", "-q", "origin", "HEAD")
+        with mock.patch.object(self.w, "ready", lambda: None):
+            r = self.create()
+        self.assertEqual(self.raw("Inbox/New Note.md"), b"# Theirs\n")
+        self.assertIn("read the note again", r["conflict"])
+        self.assertNotIn("merged", r)
+
+    def test_a_change_that_is_missing_says_redo(self):
+        for theirs in (self.SEEDED + b"\nTheirs.\n", self.SEEDED.replace(b"\n", b"\r\n")):
+            self.seed_raw(self.EX, self.SEEDED)
+            r = self.race(theirs, "append", text="Ours.")
+            self.assertEqual(self.raw(self.EX), theirs)
+            self.assertIn("read the note again and redo it", r["conflict"])
+            self.assertNotIn("merged", r)
+        self.seed_raw(self.EX, self.SEEDED)
+        r = self.race(self.SEEDED.replace(b"title: T", b"title: [T"), "frontmatter", summary="Ours")      # theirs can't be edited
+        self.assertIn("redo", r["conflict"])
+        self.assertNotIn("replaced", r)
+
+    def test_the_same_field_from_both_names_it(self):
+        theirs = self.SEEDED.replace(b'summary: "s"', b"summary: Theirs")
+        r = self.race(theirs, "frontmatter", summary="Ours")
+        self.assertEqual(self.raw(self.EX), self.SEEDED.replace(b'summary: "s"', b"summary: Ours"))      # which side wins is as before
+        self.assertIn("summary", r["replaced"])
+        self.assertIn("the other edit's value was replaced", r["replaced"])
+        self.assertFalse({"conflict", "merged"} & set(r))                    # nothing else of theirs to merge
+        self.seed_raw(self.EX, self.SEEDED)
+        theirs = theirs.replace(b"status: active", b"status: archive").replace(b"One.", b"One, theirs.")
+        r = self.race(theirs, "frontmatter", summary="Ours", status="draft")
+        self.assertIn("status, summary", r["replaced"])
+        self.assertIn("your change landed", r["merged"])
+        self.seed_raw(self.EX, self.SEEDED)
+        r = self.race(self.SEEDED.replace(b'summary: "s"', b"summary: Same"), "frontmatter", summary="Same", status="draft")
+        self.assertNotIn("replaced", r)
+
+    def test_a_note_moved_or_deleted_meanwhile(self):
+        for args in (("mv", "personal/" + self.EX, "personal/Inbox/Moved.md"), ("rm", "-q", "personal/Notes/Idea.md")):
+            rel = self.EX if args[0] == "mv" else "Notes/Idea.md"
+            v = self.kura_version(rel)
+            git(self.other, "pull", "-q", "--ff-only")
+            git(self.other, *args)
+            git(self.other, "commit", "-q", "-m", "gone")
+            git(self.other, "push", "-q", "origin", "HEAD")
+            with mock.patch.object(self.w, "ready", lambda: None):
+                r = self.w.update(rel, v, "append", "t", text="Ours.")
+            self.assertIn("moved or deleted", r["conflict"])
+            self.assertNotIn("merged", r)
+        self.assertTrue(self.read("Inbox/Moved.md").endswith("Ours.\n"))        # git followed the move: a redo would add it twice
 
 
 class ThroughTheServer(unittest.TestCase):

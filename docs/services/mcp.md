@@ -62,7 +62,13 @@ The tool descriptions carry these rules too. Claude Code asks before each call.
 - One commit per call, as the bot author `machiya-mcp`, pushed at once:
   - it pulls first, and retries a rejected push once;
   - it never commits conflict markers;
-  - the result says when a concurrent edit changed what landed.
+  - the result says what a concurrent edit did (below).
+- A note keeps its line ends, and new text takes them. In a note that mixes them, untouched lines stay as they are and new lines take the most common. Bytes that aren't UTF-8 stay as they are.
+- The answer has `path`, `commit`, `pushed` and `version` (the note's version now, good as the next `expected_version`). `notes_create` adds `created`; `notes_update` adds `changed`, `mode` and, for a published note, `published_note`. When it applies, there is also:
+  - `merged`: someone else edited the note at the same moment. Your change is in the note and so is theirs. Don't redo it.
+  - `replaced`: both edits changed the same frontmatter field. It names the field: your value was kept and the other edit's was replaced.
+  - `conflict`: your change is missing from the note, or altered. Read the note again and redo it. If the note was moved or deleted meanwhile, the text says so: find it and check for your change first.
+  - `warning`: committed in the write clone but not pushed yet; the next write or sync retries.
 - No delete, move or attachments.
 
 ### Labels and collections

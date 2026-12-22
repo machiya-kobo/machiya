@@ -4,22 +4,26 @@ beside this file, or at ../../vaultkit in the machiya repo) and git; imported on
 In short: the default vault only (the clone's subdirectory), paths and names checked, the owner's tags and fields
 refused, every update carries the version the caller read, one commit per call as a bot author, pushed at once through
 vaultkit's GitSync (pull first; a rejected push is pulled and retried once; conflict markers are never committed), and
-the file is re-read afterwards to say whether it landed as written. Which folders, tags and blocks belong to other
+the file is re-read afterwards to say what became of the change when someone else edited the note too. A note keeps its
+line ends and every byte that isn't changed: the checks and the edits work on its text with plain line ends (`plain`),
+and `with_ends` puts the note's own back before it is written. Which folders, tags and blocks belong to other
 tools is configuration (`Rules`, from MCP_NOTES_*), not code."""
+import difflib
 import os
 import re
 import subprocess
 import threading
+from collections import Counter
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
 from vaultkit.front import CONFLICT_RE, FRONT_RE, note_front, tags_of
 from vaultkit.frontmatter import EditError, edit_front, yaml_scalar
-from vaultkit.git import borrow
+from vaultkit.git import TEXT, borrow
 from vaultkit.gitsync import GitSync
 
 from rooms import ToolError
-from textver import text_version
+from textver import plain, text_version
 
 MAX_BODY = 100_000
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 _.()&',!-]*$")
@@ -30,6 +34,13 @@ HEADING_RE = re.compile(r"^(#{1,6})[ \t]+(.+?)[ \t]*#*[ \t]*$")
 FENCE_RE = re.compile(r"^[ \t]*(```|~~~)")
 SECRET_RE = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30,}|xox[abprs]-[A-Za-z0-9-]{10,}"
                        r"|(?i:(?:password|passwd|secret|token|api[_-]?key)[\"']?\s*[:=]\s*[\"']?[A-Za-z0-9+/_=.-]{16,})")
+EOL_RE = re.compile(r"\r\n|\r|\n")
+MERGED = ("someone else edited this note at the same moment: your change landed (don't redo it) and theirs was merged in too; version is "
+          "the merged note's")
+REPLACED = "the other edit changed %s too: the other edit's value was replaced by yours"
+ALTERED = "someone edited this note at the same moment and the merge didn't keep your change as written: read the note again and redo it"
+GONE = ("someone moved or deleted this note at the same moment: find it with notes_search and check whether your change is in it "
+        "before you redo it")
 
 
 def _matcher(entry):
@@ -98,9 +109,19 @@ def one_line(text, what, limit):
     return text
 
 
+def check_unicode(text, what):
+    """Refuse half a surrogate pair (JSON can carry one): written as it is, it would put a byte in the note that isn't UTF-8."""
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        raise ToolError("%s isn't valid Unicode" % what) from None
+
+
 def check_text(text, what="text", rules=None):
     if len(text) > MAX_BODY:
         raise ToolError("%s is at most %d characters" % (what, MAX_BODY))
+    check_unicode(text, what)
+    text = plain(text)          # a marker after a lone CR starts a line too
     if "\x00" in text:
         raise ToolError("%s has a NUL character" % what)
     bad = CONFLICT_RE.search(text)
@@ -146,6 +167,68 @@ def sections(lines):
             if m:
                 out.append((i, len(m.group(1)), m.group(2).strip()))
     return out
+
+
+def hunks(old, new):
+    """What changed between two texts, by line: {(first line, line after the last, the lines put there)}."""
+    a, b = old.split("\n"), new.split("\n")
+    return {(i1, i2, tuple(b[j1:j2])) for op, i1, i2, j1, j2 in difflib.SequenceMatcher(None, a, b).get_opcodes() if op != "equal"}
+
+
+def with_ends(raw, new):
+    """`new` (plain line ends), an edit of the note `raw`, with the note's own line ends. In a note that mixes them, a line
+    that didn't change keeps its own and a new one takes the most common."""
+    ends = EOL_RE.findall(raw)
+    kinds = Counter(ends)
+    most = kinds.most_common(1)[0][0] if ends else "\n"
+    if len(kinds) < 2:
+        return new.replace("\n", most)
+    a, b = plain(raw).split("\n"), new.split("\n")
+    out = [most] * (len(b) - 1)
+    # what is the same at both ends is most of the note: only the lines between are compared
+    top = next((i for i, (x, y) in enumerate(zip(a, b)) if x != y), min(len(a), len(b)))
+    rest = min(len(a), len(b)) - top
+    tail = next((i for i in range(rest) if a[-1 - i] != b[-1 - i]), rest)
+    middle = difflib.SequenceMatcher(None, a[top:len(a) - tail], b[top:len(b) - tail]).get_matching_blocks()
+    same = [(0, 0, top)] + [(top + i, top + j, n) for i, j, n in middle] + [(len(a) - tail, len(b) - tail, tail)]
+    for i, j, n in same:
+        for k in range(n):
+            if i + k < len(ends) and j + k < len(out):          # the last line has no end
+                out[j + k] = ends[i + k]
+    for k in range(len(out) - 2, -1, -1):       # a CR, then an empty line's LF, would read as one CRLF: a line lost
+        if out[k] == "\r" and out[k + 1] == "\n" and not b[k + 1]:
+            out[k] = "\n"
+    return "".join(line + end for line, end in zip(b, out + [""]))
+
+
+def split_front(text):
+    """(frontmatter, body) of a note's text; what can't be read as frontmatter is {}."""
+    text = plain(text)
+    m = FRONT_RE.match(text)
+    return note_front(text) or {}, text[m.end():] if m else text
+
+
+def kept(previous, intended, theirs, final):
+    """Is our change (previous to intended) in the merged note? `theirs` is the note upstream before our commit went on top.
+    A field must have our value, and the tags what we added and not what we removed. The body: git's own merge keeps our
+    lines or conflicts, and after a conflict vaultkit's keeps upstream's body whole. So a merged body that isn't upstream's has our
+    change in it; one that is has it only if they made the same change."""
+    (f0, b0), (f1, b1), (f2, b2) = split_front(previous), split_front(intended), split_front(final)
+    if any(f0.get(k) != f1.get(k) and f2.get(k) != f1.get(k) for k in set(f0) | set(f1) if k != "tags"):
+        return False
+    t0, t1, t2 = set(tags_of(f0)), set(tags_of(f1)), set(tags_of(f2))
+    if not (t1 - t0) <= t2 or (t0 - t1) & t2:
+        return False
+    b0, b1, b2, upstream = (b.rstrip("\n") for b in (b0, b1, b2, split_front(theirs or "")[1]))
+    return b0 == b1 or b2 == b1 or b2 != upstream or hunks(b0, b1) <= hunks(b0, b2)
+
+
+def replaced_fields(base, ours, theirs, final):
+    """The fields both sides changed since `base`, to different values, where the merged note has ours. Tags aren't among
+    them: they merge as added and removed."""
+    b, o, t, f = (split_front(x or "")[0] for x in (base, ours, theirs, final))
+    return sorted(str(k) for k in set(b) | set(o) | set(t)
+                  if k != "tags" and o.get(k) != b.get(k) and t.get(k) != b.get(k) and t.get(k) != o.get(k) and f.get(k) == o.get(k))
 
 
 def bootstrap(repo, url, reference="", sparse=(), env=None):
@@ -281,11 +364,16 @@ class NotesWriter:
         return os.path.join(self.root, rel)
 
     def read(self, rel):
+        """The note byte for byte: its own line ends, and bytes that aren't UTF-8 as surrogates (as vaultkit has them)."""
         try:
-            with open(self.path_of(rel), encoding="utf-8") as f:
+            with open(self.path_of(rel), newline="", **TEXT) as f:
                 return f.read()
         except FileNotFoundError:
             return None
+
+    def write(self, rel, text):
+        with open(self.path_of(rel), "w", newline="", **TEXT) as f:
+            f.write(text)
 
     # -- git ---------------------------------------------------------------------------------------------------------
     def discard_stray(self):
@@ -306,8 +394,8 @@ class NotesWriter:
             raise ToolError("the vault clone can't sync with its remote right now; nothing was written. Retry in a moment.")
 
     def commit(self, rel, verb, agent, intended, previous=None):
-        """Commit one file, push, and report whether it landed as written. A commit that fails puts the file back as it
-        was (`previous`; a new note is removed), so no edit is left for a later write to push."""
+        """Commit one file, push, and report what landed. A commit that fails puts the file back as it was (`previous`; a new
+        note is removed), so no edit is left for a later write to push."""
         relrepo = "%s/%s" % (self.subdir, rel) if self.subdir else rel
         before = self.sync.head()
         self.sync.git("add", "--", relrepo)
@@ -318,22 +406,41 @@ class NotesWriter:
                 if verb == "create" or previous is None:
                     os.unlink(self.path_of(rel))
                 else:
-                    with open(self.path_of(rel), "w", encoding="utf-8") as f:
-                        f.write(previous)
+                    self.write(rel, previous)
             except OSError:
                 pass
             raise ToolError("the write could not be committed; nothing changed")
+        mine, upstream = self.sync.head(), ""
         self.sync.push()
         if self.sync.ahead():
             self.sync.pull()
+            upstream = self.sync.run("rev-parse", "@{u}").strip()        # what our commit was put on top of
             self.sync.push()
         final = self.read(rel)
         out = {"path": rel, "commit": self.sync.head()[:12], "pushed": not self.sync.ahead(), "version": text_version(final or "")}
-        if final != intended:
-            out["conflict"] = ("someone edited this note at the same moment and the merge didn't keep your change as written: "
-                               "read the note again and redo it")
+        if upstream or final != intended:
+            out.update(self.merge_report(relrepo, mine, upstream, previous, intended, final))
         if not out["pushed"]:
+            if "merged" in out:
+                out["merged"] = out["merged"].replace("your change landed", "your change is in the merged note")
             out["warning"] = "committed in the write clone but not pushed yet; the next write or sync retries"
+        return out
+
+    def merge_report(self, relrepo, mine, upstream, previous, intended, final):
+        """What a pull between our commit and its push did to our change: `conflict` when it isn't in the note as we wrote
+        it, `merged` when it is and so is someone else's, `replaced` when our value took the place of theirs."""
+        if final is None:
+            return {"conflict": GONE}
+        out, theirs = {}, self.sync.blob(upstream, relrepo)
+        if final != intended:
+            if previous is not None and kept(previous, intended, theirs, final):
+                out["merged"] = MERGED
+            else:
+                out["conflict"] = ALTERED
+        base = self.sync.run("merge-base", mine, upstream).strip()
+        fields = replaced_fields(self.sync.blob(base, relrepo), intended, theirs, final) if base else []
+        if fields:
+            out["replaced"] = REPLACED % ", ".join(fields)
         return out
 
     # -- create ------------------------------------------------------------------------------------------------------
@@ -348,16 +455,17 @@ class NotesWriter:
         if status not in ("draft", "active"):
             raise ToolError("status is draft or active for a new note")
         check_text(body or "", "body", self.rules)
-        if FRONT_RE.match(body or ""):
+        body = plain(body or "")
+        if FRONT_RE.match(body):
             raise ToolError("body must not start with its own frontmatter block: the tool writes it")
         self.check_tags(tags, creating=True)
         self.check_required_tags(tags)
         rel = self.check_path(path, creating=True)
-        heading = "" if re.match(r"\s*#\s", body or "") else "# %s\n\n" % title
+        heading = "" if re.match(r"\s*#\s", body) else "# %s\n\n" % title
         lines = ["---", "title: %s" % yaml_scalar(title), "created: %s" % self.today().isoformat(), "tags:" if tags else "tags: []"]
         lines += ["  - %s" % t for t in dict.fromkeys(tags)]
         lines += ["aliases: []", "status: %s" % status, "summary: %s" % yaml_scalar(summary), "---", ""]
-        text = "\n".join(lines) + "\n" + heading + (body or "").strip("\n") + "\n"
+        text = "\n".join(lines) + "\n" + heading + body.strip("\n") + "\n"
         with self.lock:
             self.ready()
             if os.path.exists(self.path_of(rel)):
@@ -370,8 +478,7 @@ class NotesWriter:
                     raise ToolError("a note named %r already exists (%s): links resolve by name, so pick another name or update that one"
                                     % (stem, os.path.relpath(os.path.join(base, same[0]), self.root)))
             os.makedirs(os.path.dirname(self.path_of(rel)), exist_ok=True)
-            with open(self.path_of(rel), "w", encoding="utf-8") as f:
-                f.write(text)
+            self.write(rel, text)
             return dict(self.commit(rel, "create", agent, text), created=True)
 
     # -- update ------------------------------------------------------------------------------------------------------
@@ -384,14 +491,17 @@ class NotesWriter:
             raise ToolError("replace_body overwrites the whole note: ask the owner, then call again with confirm=true", needs_owner=True)
         if mode in ("append", "replace_section", "replace_body"):
             check_text(text, "text", self.rules)
+            check_unicode(heading or "", "heading")
+            text = plain(text)
             if mode != "replace_body" and not text.strip():
                 raise ToolError("text is required")
         with self.lock:
             self.ready()
             self.check_path(rel, creating=False)         # again, pulled: a name the new-note rule refuses must exist
-            current = self.read(rel)
-            if current is None:
+            raw = self.read(rel)
+            if raw is None:
                 raise ToolError("%s does not exist: create it with notes_create" % rel)
+            current = plain(raw)
             if text_version(current) != expected_version:
                 raise ToolError("the note changed since you read it (an edit from another device, or the board rewriting a card's frontmatter): "
                                 "read it again and redo the edit", code="version_conflict", current_version=text_version(current))
@@ -416,7 +526,7 @@ class NotesWriter:
                 new = head + ("\n" if head else "") + text.strip("\n") + "\n"
             else:
                 new = head + self.replace_section(body, heading, text, create_if_missing)
-            new = new.replace("\r\n", "\n").rstrip("\n") + "\n"
+            new = plain(new).rstrip("\n") + "\n"
             if new == current:
                 return {"path": rel, "changed": False, "version": expected_version}
             if len(new) > MAX_BODY * 2 or CONFLICT_RE.search(new):
@@ -424,9 +534,9 @@ class NotesWriter:
             if note_front(new) is None and m:
                 raise ToolError("the edit would leave the frontmatter unreadable")
             front_change(current, new)
-            with open(self.path_of(rel), "w", encoding="utf-8") as f:
-                f.write(new)
-            out = dict(self.commit(rel, "update", agent, new, previous=current), changed=True, mode=mode)
+            new = with_ends(raw, new)
+            self.write(rel, new)
+            out = dict(self.commit(rel, "update", agent, new, previous=raw), changed=True, mode=mode)
             if published:
                 out["published_note"] = True
             return out
