@@ -152,10 +152,12 @@ class _Fences(Preprocessor):
             left = len(text) - m.start()
             if "hl_lines=" in info:                             # its value may run on over any number of lines
                 self.budget.spend((text.count('"', m.start()) + text.count("'", m.start())) * left // SCAN)
+            spaces = len(info) - len(info.lstrip(" "))
+            self.budget.spend(spaces * spaces // 2)             # it splits them in two in every way
+            if fence not in closing:
+                self.budget.spend((1 + spaces) * left // SCAN)
             if not info.strip(" "):
                 closing[fence] = True
-            elif fence not in closing:
-                self.budget.spend(left // SCAN)
         return lines
 
 

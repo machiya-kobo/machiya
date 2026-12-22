@@ -133,6 +133,8 @@ Re-vendoring v0.44.0, a room must run on Python 3.11 or later. It changes nothin
 - **A later Markdown that renames something doesn't stop a room.** What only saves time is left out. A pattern vaultkit doesn't know is counted from outside, as if each use read the rest of the text, and a `RuntimeWarning` says so. Only when the limit can't work at all does the import fail, with the version it found and the ones it is tested with. Importing vaultkit renders a few short texts to find out (about 30 ms).
 - **The verdict belongs to a version.** The work is still counted, not timed, but a newer Markdown does some of it differently, so a very odd text can be too large with one version and not with another. No ordinary note comes near.
 - **A paragraph with very many links is quick with 3.11.4 too**, which reads the whole paragraph again after each link: 1,200 links took it 15 seconds. The text and the links are the same.
+- **Spaces after a code fence are counted.** A fence line with many thousands of them could still keep a page waiting in v0.44.0, with any Python-Markdown.
+- **A file name stays on one line of the log:** a line break or another control character in it is written as an escape (`notes.for_log`).
 
 Markdown's own output changed a little from 3.11 to 3.11.4: a `*` in a list of file patterns (`*.a, *.b`) is text more often, where 3.11 took two of them for emphasis.
 

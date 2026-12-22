@@ -1083,7 +1083,9 @@ class LimitsTest(unittest.TestCase):
             "references": "[a]: " + '"' * 20000 + " x", "tags": "<a " * 40000,
             "attributes": "<a b='" * 20001, "comments": "<!-- " * 40000, "fences": "~~~a\n" * 20000,
             "wide tables": "|a" * 600 + "\n" + "|-" * 600 + "\n" + "|\n" * 40000, "hashes": "# a" + "#" * 60000 + "a", "rules": "___\n" * 30000,
-            "open tags": "<p>" * 30000 + "</b>" * 30000, "paragraphs": "a\n\n" * 300000}
+            "open tags": "<p>" * 30000 + "</b>" * 30000, "paragraphs": "a\n\n" * 300000,
+            "spaces after a fence": "```" + " " * 20000, "tabs after a fence": "~~~" + "\t" * 5000 + "a\n~~~",      # v0.44.1
+            "spaces, then the note": "```" + " " * 1000 + "\n" + "a" * 200000}
     # What one Python-Markdown reads quickly takes another minutes: the first three are for 3.11, the others for later ones.
     EITHER = {"backticks": "`" * 20000 + "a", "stars": "***a " * 40000, "underscores": "__a _b " * 15000,
               "growing backticks": "".join("`" * n + "a" for n in range(1, 1400)), "a run of stars": "*a " + "*" * 100000 + " ",
@@ -1292,6 +1294,24 @@ class HiddenTest(unittest.TestCase):
                      "\n\n    %%\nx", "\n\n    %%a%%\n", "\n\n    a\n%%", "~~~%%a%%\n", "~~~%%\n", "~~~ %%a%%", "```%%\n%%\n"):
             with self.subTest(unit):
                 self.assertLess(cpu(vaultkit.visible, unit * (200000 // len(unit))), 10)               # about 0.1 in fact
+        self.assertLess(cpu(vaultkit.visible, "~~~%%a%%" + " " * 100000 + "?\n~~~"), 10)
+
+
+class LogNameTest(unittest.TestCase):
+    """v0.44.1: a file's name can't make a log line of its own."""
+
+    def test_a_line_break_in_a_name(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as root:
+            with open(os.path.join(root, "a\nvault: x\x1b[2J.md"), "w", encoding="utf-8") as f:
+                f.write("---\n: [\n---\ntext\n")
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                vaultkit.read_notes(root)
+        self.assertEqual(said.getvalue().count("\n"), 1, said.getvalue())
+        self.assertIn(r"vault: a\nvault: x\x1b[2J.md: ", said.getvalue())
+        self.assertEqual(vaultkit.notes.for_log("Caf\u00e9 \u65e5\u672c.md"), "Caf\u00e9 \u65e5\u672c.md")
 
 
 class LinksInCodeTest(unittest.TestCase):

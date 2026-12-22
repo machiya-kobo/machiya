@@ -21,7 +21,7 @@ _TOKEN = re.compile(r"%%|<!--|^[ \t>]*(?:(?:[-*+]|\d+[.)])[ \t]+)*(?P<fence>`{3,
 _CLOSE = re.compile(r"^[ \t>]*(`{3,}|~{3,})[ \t\r]*$", re.M)
 _TICKS = re.compile(r"`+")
 _MARK = re.compile("%%")
-_INFO = re.compile(r"[ ]*(?:\{.*\}|\.?[\w#.+-]*[ ]*(?:hl_lines=(?:\"[^\"]*\"|'[^']*')[ ]*)?)\r?\Z")   # as Python-Markdown's
+_INFO = re.compile(r"[ ]*+(?:\{.*\}|\.?[\w#.+-]*[ ]*(?:hl_lines=(?:\"[^\"]*\"|'[^']*')[ ]*)?)\r?\Z")   # as Python-Markdown's
 # where a code span can't go on: a blank line, or the start of a list item, a heading, a table row or a fence
 _BREAK = re.compile(r"\n(?=[ \t>]*(?:\r?(?:\n|\Z)|[-*+][ \t]|\d+[.)][ \t]|#{1,6}[ \t]|\||```|~~~))")
 _SLASHES = re.compile(r"\\+\Z")

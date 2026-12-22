@@ -29,6 +29,12 @@ def shown(rel):
     return os.fsencode(rel).decode("utf-8", "backslashreplace")
 
 
+def for_log(rel):
+    """shown(), on one line (v0.44.1): a line break or another control character in a file's name is written as an
+    escape, so a name can't make a log line of its own."""
+    return "".join(c if c.isprintable() else c.encode("unicode_escape").decode("ascii") for c in shown(rel))
+
+
 UNREADABLE_FRONT = "its frontmatter can't be read; shown without it"
 BAD_NAME = "left out: its name isn't UTF-8"
 BIG = "left out: it is larger than %d bytes" % MAX_NOTE
@@ -73,7 +79,7 @@ def read_notes(root, skipped=None):
                     why = BAD_NAME if not good_name(rel) else BIG if st.st_size > MAX_NOTE else ""
                     fm, text, why = ({}, None, why) if why else _read_note(full)
                     if why and not (hit and hit[3] == why):
-                        print("vault: %s: %s" % (shown(rel), why), flush=True)
+                        print("vault: %s: %s" % (for_log(rel), why), flush=True)
                 # a file changed this close to now could change again within the same timestamp tick, unseen: read
                 # it again next time (git's "racy" rule)
                 racy = max(st.st_mtime_ns, st.st_ctime_ns) >= racy_after

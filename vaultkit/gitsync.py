@@ -18,7 +18,7 @@ import time
 from .front import CONFLICT_RE
 from .frontmatter import merge_note
 from .git import TEXT, failure
-from .notes import safe_path, shown
+from .notes import for_log, safe_path, shown
 
 
 def lines_of(text):
@@ -234,7 +234,7 @@ class GitSync:
                 self.label, len(subjects), "; ".join(s.replace(self.label + ": ", "") for s in subjects[:4]))
             self.git("commit", "-q", "-m", msg + "\n\nReplayed onto upstream after a conflicting edit.")
         for n in notes:
-            print("sync: replay: " + shown(n), flush=True)
+            print("sync: replay: " + for_log(n), flush=True)
         print("sync: rebase conflicted; replayed %d file(s) onto %s" % (len(merged), upstream[:8]), flush=True)
         return True
 

@@ -20,7 +20,7 @@ from urllib.parse import quote
 
 from .git import Git
 from .limits import MAX_RENDER, MIN_MARKDOWN, TOO_LARGE, TooLarge, convert, markdown_ok     # noqa: F401
-from .notes import BAD_NAME, FRONT_RE, LINK_RE, Note, e, good_name, read_notes, safe_path, shown
+from .notes import BAD_NAME, FRONT_RE, LINK_RE, Note, e, for_log, good_name, read_notes, safe_path, shown
 from .regions import outside_code, sub_outside_code, visible
 from .sanitize import clean
 
@@ -120,7 +120,7 @@ class Vault:
                 backlinks.setdefault(t, set()).add(n.rel)
         for rel, why in failed.items():
             if self._logged.get(rel) != why:
-                print("vault: %s: %s" % (rel, why), flush=True)
+                print("vault: %s: %s" % (for_log(rel), why), flush=True)
         self._logged = failed
         self._walk_times = {}
         tended = self.tended_dates()
@@ -207,7 +207,7 @@ class Vault:
                 raise TooLarge("more than %d characters" % MAX_RENDER)
             out = self._render(note, base, retro, mode, prefix, remote_images)
         except TooLarge as x:
-            print("vault: %s: too large to render (%s)" % (shown(note.rel), x), flush=True)
+            print("vault: %s: too large to render (%s)" % (for_log(note.rel), x), flush=True)
             self._unshown = {**self._unshown, note.rel: note.text}
             return TOO_LARGE
         return out
