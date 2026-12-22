@@ -1,5 +1,15 @@
 # Changelog: machiya-mcp
 
+## 0.14.2
+
+- **`notes_update` keeps a note's line ends**, in every mode. A note with CRLF line ends was rewritten with plain ones. New text takes the note's line ends; in a note that mixes them, the lines an edit doesn't touch stay as they are and new ones take the most common. A commit that fails puts the same bytes back. Versions don't change: line ends never counted.
+- **The answer is right when someone else edits the note at the same moment:**
+  - `merged` (new) says your change landed and theirs was merged in too. `conflict`, which says to read the note again and redo the change, now comes only when your change is missing or altered. It used to come with every merge, so an append done again was in the note twice.
+  - `replaced` (new) names a field both edits changed (`summary`, say), whose other value yours replaced. Yours won before too, without a word.
+  - A note moved or deleted meanwhile has its own `conflict` text: your change may be in the note at its new path, so look before you redo it.
+- **Text that isn't UTF-8 no longer fails a write that landed**, when the other edit brought it. A note that holds some can be updated, and those bytes stay as they are. Text sent to `notes_create` or `notes_update` must still be valid Unicode, and the refusal now says so.
+- `notes_create` with CRLF in the body writes plain line ends and no longer reports a conflict nobody caused.
+
 ## 0.14.1
 
 - vaultkit 0.43.1 → 0.44.1. The tools and their answers have the same shape. What it changes here:
