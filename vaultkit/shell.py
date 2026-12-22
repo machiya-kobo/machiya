@@ -360,11 +360,14 @@ def not_found(room, what=""):
                    [("/", "Go to %s" % name)])
 
 
-def offline(room):
-    """The body of the precached /offline page: no status line, no claims about the network the person uses."""
+def offline(room, link=None):
+    """The body of the precached /offline page: no status line, no claims about the network the person uses. link (0.44.3):
+    (href, label) of a page the room keeps on the device, for an app whose first page isn't kept (Niwa's desk); keep it
+    there with service_worker(ahead=[href])."""
     _, name, _, _ = room_info(room)
     return message("Offline", "%s can't be reached. Pages you've opened before still work." % name,
-                   [("", "Try Again")])      # "" is the page's own address: the worker shows this in place of the page asked for
+                   [("", "Try Again")]       # "" is the page's own address: the worker shows this in place of the page asked for
+                   + ([link] if link else []))
 
 
 # -- header, tabs, footer ----------------------------------------------------------------------------------------
@@ -402,6 +405,7 @@ def service_worker(version, precache, imports=(), **options):
     offline ("/offline"), timeout (ms, 2500), bypass / network / assetMatch (lists of path regexps: never touched /
     navigations never stored / attachments, stale-while-revalidate), notes ({"match": "^/n/", "limit": 200}),
     pages (30), assets (100), pins (a URL answering {"urls": [...]}: notes kept on the device for good).
+    ahead (0.44.3; ["/visit"]): pages fetched before they are opened and kept with the other pages, so they work offline.
     imports (0.39.0): the room's own worker scripts, same-origin paths ending in .js ("/static/push-sw.js"), loaded
     after the core and before it is configured, e.g. a push handler; ValueError for anything else. None: byte-identical
     to before.

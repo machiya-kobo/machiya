@@ -31,7 +31,7 @@ const basic = (res) => {      // what a same-origin fetch answers: type "basic",
 let network;
 const on = {};
 const ctx = { self: { location: { origin: ORIGIN }, addEventListener: (t, f) => { on[t] = f; }, clients: { claim() {} }, skipWaiting() {} },
-  caches, Request, Response, Headers, URL, setTimeout, clearTimeout, fetch: () => network() };
+  caches, Request, Response, Headers, URL, setTimeout, clearTimeout, fetch: (r) => network(r) };
 vm.createContext(ctx);
 vm.runInContext(src + '\nmachiyaSW({version: "1", precache: ["/offline"], timeout: 50, network: ["^/search$"], notes: {match: "^/n/", limit: 200}});', ctx);
 const waits = [];
@@ -82,4 +82,58 @@ for (const answer of [says("gone", { status: 404 }), says("gone", { status: 410 
   network = down;
   assert.deepEqual(await go("/n/b"), [200, "OFFLINE"]);
 }
+
+// v0.44.3, `ahead`: a page kept on the device before it is ever opened. A room without the option asks for nothing more
+let asked = [];
+const later = (ms = 30) => new Promise((resolve) => setTimeout(resolve, ms));
+const site = (visit) => (r) => { asked.push(url(r)); return (url(r) === ORIGIN + "/visit" ? visit : says("<body >page"))(); };
+const count = () => asked.filter((u) => u === ORIGIN + "/visit").length;
+network = site(says("<body >garden"));
+await go("/a"); await later();
+assert.deepEqual(asked, [ORIGIN + "/a"]);
+function start(extra) {      // a second worker, from nothing
+  stores.clear();
+  vm.runInContext("(() => {" + src + '\nmachiyaSW(Object.assign({version: "1", precache: ["/offline"], timeout: 50, network: ["^/$"]}, ' + JSON.stringify(extra) + "));})()", ctx);
+}
+start({ ahead: ["/visit"] });
+asked = [];
+const active = [];
+on.activate({ waitUntil: (p) => active.push(p) });
+await Promise.all(active); await later();
+assert.equal(count(), 1);                                        // as soon as the worker is there
+network = down;
+assert.match((await go("/visit"))[1], /^<body data-offline="[^"]+" >garden$/);
+network = site(says("<body >garden 2"));
+await go("/"); await later();
+assert.equal(count(), 1);                                        // under an hour old: not asked for again
+// signed out: the copies go, and an answer that isn't the page is never kept
+const clear = () => new Promise((resolve) => on.message({ data: { type: "CLEAR_OFFLINE" }, ports: [{ postMessage: resolve }], waitUntil() {} }));
+const redirected = () => says("sign in")().then((res) => Object.defineProperty(res, "redirected", { value: true }));
+for (const answer of [says("sign in", { status: 401 }), says("oops", { status: 500 }), says("private", { headers: { "Cache-Control": "no-store" } }), redirected, down]) {
+  await clear();
+  network = site(answer);
+  await go("/"); await later();
+  network = down;
+  assert.equal(await (await caches.open("pages-v1")).match("/visit"), undefined);
+}
+// a copy on its way while the person signs out is not put back
+network = site(says("<body >late", { ms: 60 }));
+await go("/a"); await clear(); await later(100);
+network = down;
+assert.equal(await (await caches.open("pages-v1")).match("/visit"), undefined);
+// an hour later it is fetched again; a failure keeps the copy that is there
+await clear();
+network = site(says("<body >garden 3"));
+await go("/a"); await later();
+const pages = await caches.open("pages-v1");
+const old = await pages.match("/visit");
+const aged = new Headers(old.headers);
+aged.set("X-Cached-At", new Date(Date.now() - 3700e3).toISOString());
+await pages.put("/visit", new Response("<body >garden 3", { headers: aged }));
+network = site(says("oops", { status: 502 }));
+await go("/a"); await later();
+assert.equal(await (await pages.match("/visit")).text(), "<body >garden 3");
+network = site(says("<body >garden 4"));
+await go("/a"); await later();
+assert.equal(await (await pages.match("/visit")).text(), "<body >garden 4");
 console.log("sw_sim: ok");

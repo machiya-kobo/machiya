@@ -153,6 +153,7 @@ machiyaSW({"version": "<room build>-<core hash>", "precache": [...], "notes": {"
   | `network` | – | navigations never stored (`^/search$`, `^/settings$`): the network, else `/offline` |
   | `notes` | – | `{"match": "^/n/", "limit": 200}`: the notes kept for offline reading |
   | `pages` | `30` | other pages kept (home, lists) |
+  | `ahead` | – | pages kept before anyone opens them (v0.44.3), for the offline page's link (Niwa: `["/visit"]`): fetched with the sign-in's cookie once the worker runs, and again with a visit when the copy is over an hour old. Never in `precache`: a 401 there would stop the worker from installing. An answer that isn't the page (a sign-in, an error, `no-store`) is not kept, and signing out removes the copy |
   | `assetMatch`, `assets` | –, `100` | attachments (`^/a/`), stale-while-revalidate, the 100 most recent |
   | `pins` | – | a URL answering `{"urls": ["/n/…"]}`: notes kept for good and fetched ahead (at most hourly) |
 

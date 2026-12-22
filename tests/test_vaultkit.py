@@ -1929,6 +1929,13 @@ class ShellPagesTest(unittest.TestCase):
         self.assertNotIn("Tailscale", off)
         self.assertIn("Konbini can&#x27;t be reached", off)
         self.assertIn('<a class="button primary" href="">Try Again</a>', off)      # the page asked for, not the home page
+        # v0.44.3: a room can name a page it keeps on the device; without one, the page is v0.44.2's to the byte
+        self.assertEqual(off, '<main class="msg"><div class="empty"><h2>Offline</h2><p>Konbini can&#x27;t be reached. Pages '
+                              'you&#x27;ve opened before still work.</p><p class="actions"><a class="button primary" href="">'
+                              'Try Again</a></p></div></main>')
+        self.assertEqual(self.shell.offline("konbini", None), off)
+        self.assertEqual(self.shell.offline("niwa", ("/visit?a=1&b", "Open <it>")).split("Try Again</a>")[1],
+                         '<a class="button" href="/visit?a=1&amp;b">Open &lt;it&gt;</a></p></div></main>')
 
     def test_tabbar_brand_and_own_tabs(self):
         # v0.35 (owner, 2026-10-14): the first tab is the app, its icon and name, to its home page; a room's own tab may be
