@@ -46,10 +46,10 @@ ask = [prefix + n for n in ["board_add_backlog", "board_move", "board_block", "b
        "pages_relabel", "collections_set", "collections_remove", "board_set_repos"]]
 # Nogon's own MCP never reaches the model (plugin 0.3.0, the owner's "code and notes stay out of AI", 2026-10-05): its
 # search and get_preview return vault notes and code documents, its get_history the browsing history. Denied as the plugin
-# 0.2.x tools and as a separately added server's, whole servers and each tool by name. A deny rule removes the tool from the
+# 0.2.x tools and as a separately added server's, whole servers and each tool by name, and under Nogon's own name too (0.4.4). A deny rule removes the tool from the
 # model's view. They are never removed here, not even by uninstall.
 deny = [H + "get_history", "mcp__hister__get_history", H + "search", H + "get_preview", "mcp__hister__search",
-        "mcp__hister__get_preview", H + "*", "mcp__hister__*"]
+        "mcp__hister__get_preview", H + "*", "mcp__hister__*", "mcp__nogon__*", "mcp__plugin_machiya_nogon__*"]
 # rules for tools that are gone or now denied: Nogon's page reads allowed by plugin 0.2.x and by the older separate
 # `hister` server
 stale = [H + "search", H + "get_preview", "mcp__hister__search", "mcp__hister__get_preview"]
@@ -154,6 +154,6 @@ uninstall)
 hister|hister-remove)
     old_hister
     [[ -f $SETTINGS ]] && settings add
-    echo "Nogon's MCP is denied for AI clients (mcp__plugin_machiya_hister__*, mcp__hister__*); pages come from pages_search and pages_read." ;;
+    echo "Nogon's MCP is denied for AI clients (mcp__plugin_machiya_hister__*, mcp__hister__*, mcp__nogon__*); pages come from pages_search and pages_read." ;;
 *) sed -n 2,16p "$0"; exit 2 ;;
 esac

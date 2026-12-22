@@ -314,7 +314,7 @@ Tools appear as `mcp__machiya__<tool>`. Suggested permissions (small writes run 
 
 **The plugin** ([`plugins/machiya/`](../../plugins/machiya/), installed from this repo as a marketplace) bundles this connection with the skills `backlog-add`, `weekly-review`, `recall`, `garden-suggest` and `tidy-collections`.
 - Its tools are named `mcp__plugin_machiya_machiya__<tool>`, so the permission rules need that prefix instead.
-- It doesn't connect Nogon's MCP. Its `install.sh` **denies** every Nogon MCP tool under every name it can have (`mcp__plugin_machiya_hister__*`, `mcp__hister__*`), so an older install or a hand-added server can't bring notes or code back.
+- It doesn't connect Nogon's MCP. Its `install.sh` **denies** every Nogon MCP tool under every name it can have (`mcp__plugin_machiya_hister__*`, `mcp__hister__*`, `mcp__nogon__*`), so an older install or a hand-added server can't bring notes or code back.
 
 Claude.ai, the desktop app's connectors and the phone can't reach the server: they dial from Anthropic's cloud.
 

@@ -180,7 +180,8 @@ class Install(Scratch):
         self.assertIn("Bash(ls)", p["allow"])
         for name in ("mcp__plugin_machiya_machiya__pages_search", "mcp__plugin_machiya_machiya__pages_read"):
             self.assertIn(name, p["allow"])
-        for name in (H + "*", "mcp__hister__*", H + "search", H + "get_preview", H + "get_history", "mcp__hister__get_history"):
+        for name in (H + "*", "mcp__hister__*", H + "search", H + "get_preview", H + "get_history", "mcp__hister__get_history",
+                     "mcp__nogon__*", "mcp__plugin_machiya_nogon__*"):
             self.assertIn(name, p["deny"])
         self.assertEqual(len(p["deny"]), len(set(p["deny"])))
         r = subprocess.run(["bash", INSTALL, "uninstall"], capture_output=True, text=True, timeout=60, env=self.env())
