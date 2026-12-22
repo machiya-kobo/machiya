@@ -1,0 +1,84 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: AGPL-3.0-or-later
+"""test-markdown - run vaultkit's tests with the oldest and the newest Python-Markdown it supports.
+
+    tools/test-markdown [--dir DIR] [VERSION ...]      (default: the oldest supported, then the newest on PyPI)
+
+vaultkit counts the work Python-Markdown does from inside its own classes, and those change even in its small releases.
+An image installs the newest one; a venv keeps the one it was made with. So run this before every vaultkit release, with
+a Python that has `pyyaml`. Each version is installed with pip under DIR/<version> (default: .markdown/, not in git) and
+put first on PYTHONPATH; the venv's own copy isn't touched. A version already in DIR is used as it is.
+
+After a change to vaultkit/limits.py, name every version (3.11 3.11.1 3.11.2 ...): each reads marks in its own way.
+
+Exits 1 if a run fails, or if the newest version isn't the one limits.TESTED names: change it there and in
+docs/vaultkit.md once the tests pass.
+"""
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+
+
+def tested():
+    """limits.TESTED, read from the text: importing it needs a Markdown."""
+    with open(os.path.join(ROOT, "vaultkit", "limits.py"), encoding="utf-8") as f:
+        return re.search(r'^TESTED = \("([\d.]+)", "([\d.]+)"\)', f.read(), re.M).groups()
+
+
+def install(where, version=None):
+    """Python-Markdown in where/<version>; the newest without a version. Returns the version."""
+    if version and os.path.isdir(os.path.join(where, version, "markdown")):
+        return version
+    os.makedirs(where, exist_ok=True)
+    new = tempfile.mkdtemp(dir=where)
+    try:
+        subprocess.run([sys.executable, "-m", "pip", "install", "-q", "--disable-pip-version-check", "--no-deps", "--target", new,
+                        "markdown" + ("==" + version if version else "")], check=True)
+        version = subprocess.run([sys.executable, "-c", "import markdown; print(markdown.__version__)"], check=True, text=True,
+                                 capture_output=True, env={**os.environ, "PYTHONPATH": new}).stdout.strip()
+        if not os.path.isdir(os.path.join(where, version)):
+            os.rename(new, os.path.join(where, version))
+    finally:
+        shutil.rmtree(new, ignore_errors=True)
+    return version
+
+
+def run(where, version):
+    env = {**os.environ, "PYTHONPATH": os.path.join(where, version), "PYTHONDONTWRITEBYTECODE": "1"}
+    found = subprocess.run([sys.executable, "-c", "import markdown; print(markdown.__version__)"], env=env, cwd=ROOT, text=True,
+                           capture_output=True).stdout.strip()
+    if found != version:
+        print("Markdown %s: FAILED: the tests would run with %s" % (version, found or "none"))
+        return False
+    r = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", "tests"], env=env, cwd=ROOT, text=True,
+                       stdout=subprocess.PIPE, stderr=subprocess.STDOUT, errors="replace")
+    if r.returncode:
+        print(r.stdout)
+    count = re.findall(r"^Ran (\d+) tests? in", r.stdout, re.M)
+    print("Markdown %s: %s, %s tests" % (version, "FAILED" if r.returncode else "OK", count[-1] if count else "no"), flush=True)
+    return not r.returncode and bool(count)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--dir", default=os.path.join(ROOT, ".markdown"), help="where the versions are kept")
+    p.add_argument("versions", nargs="*", metavar="VERSION")
+    args = p.parse_args()
+    where, (oldest, newest), ok = os.path.abspath(args.dir), tested(), True
+    versions = [install(where, v) for v in args.versions] or [install(where, oldest), install(where)]
+    for version in dict.fromkeys(versions):
+        ok = run(where, version) and ok
+    if not args.versions and versions[-1] != newest:
+        print("The newest Python-Markdown is %s, and limits.TESTED says %s." % (versions[-1], newest))
+        ok = False
+    return 0 if ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -20,8 +20,9 @@ Machiya 町家 is a set of small self-hosted apps around an Obsidian vault kept 
 ## Tests
 
 ```
-python3 -m venv .venv && .venv/bin/pip install 'markdown>=3.7' pyyaml
+python3 -m venv .venv && .venv/bin/pip install 'markdown>=3.11' pyyaml
 .venv/bin/python -m unittest tests.test_vaultkit
+.venv/bin/python tools/test-markdown      # before a vaultkit release: the oldest and the newest Python-Markdown
 for d in stack/*/; do (cd "$d" && ../../.venv/bin/python -m unittest discover -s tests) || echo "FAILED: $d"; done
 (cd contrib/file-import && ../../.venv/bin/python -m unittest discover -s tests) || echo "FAILED: file-import"
 ```

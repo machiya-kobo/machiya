@@ -15,6 +15,8 @@ done
 ( cd contrib/file-import && ../../.venv/bin/python -m unittest discover -s tests ) || echo "FAILED: file-import"
 ```
 
+After a change to vaultkit, and before each release of it, `.venv/bin/python tools/test-markdown` runs the first line's tests with the oldest and the newest Python-Markdown vaultkit supports. The images install the newest; your venv keeps the one it was made with.
+
 Add a test with every change. smallweb's tests also need `openssl`. `tests.test_vaultkit` also checks that a vendored copy matches its manifest (it creates a throwaway git repository for that, so it needs `git`).
 
 `tests.test_private_names` fails when a name from the deployment Machiya grew up in (its hosts, tailnet, accounts, people) appears in any tracked text file. Use a neutral example instead (`example.ts.net`, `<host>`, `owner`, `you`, `your-org`, the dev seeds' `lantern`); its docstring explains the hashed list, the allow-list (only the copyright line today) and how to add a name. Never widen the allow-list to silence a real finding.

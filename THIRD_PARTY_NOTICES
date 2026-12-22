@@ -22,7 +22,7 @@ Needed at run time, not distributed here
 ----------------------------------------
 
 Python 3.11+ standard library        PSF license
-markdown (3.7 or later)              BSD 3-Clause (https://github.com/Python-Markdown/markdown)
+markdown (3.11 or later)             BSD 3-Clause (https://github.com/Python-Markdown/markdown)
 PyYAML (6.x)                         MIT (https://github.com/yaml/pyyaml)
 git, openssh                         their own licenses (the container images install them from the OS)
 
