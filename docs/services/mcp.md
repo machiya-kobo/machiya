@@ -59,6 +59,7 @@ The tool descriptions carry these rules too. Claude Code asks before each call.
 - Every update needs `expected_version`, from `notes_read`.
 - A published note needs `confirm`.
 - Frontmatter is edited by line.
+- A heading added by `replace_section` (`create_if_missing`) is one line of at most 200 characters, checked as text is.
 - One commit per call, as the bot author `machiya-mcp`, pushed at once:
   - it pulls first, and retries a rejected push once;
   - it never commits conflict markers;

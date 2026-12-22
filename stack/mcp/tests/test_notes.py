@@ -944,6 +944,65 @@ class SomeoneElseToo(Bytes):
         self.assertTrue(self.read("Inbox/Moved.md").endswith("Ours.\n"))        # git followed the move: a redo would add it twice
 
 
+class WrittenOnOneLine(Base):
+    """0.14.2: a heading that replace_section adds takes the checks text takes, and so does what two fields make together."""
+    EX = "Notes/Existing.md"
+
+    def add(self, heading, text="x", **kw):
+        return self.update(self.EX, "replace_section", heading=heading, text=text, create_if_missing=True, **kw)
+
+    def test_a_heading_that_would_be_added_is_checked(self):
+        before = self.read(self.EX)
+        for bad, why in (("<!-- list-sync:start -->", "list-sync"), ("New <!--catalog-sync:end-->", "catalog-sync"),
+                         ("New\nline", "one line"), ("New\r\nline", "one line"), ("New\rline", "one line"),
+                         ("New\n<!-- list-sync:start -->", "one line"), ("New\n---\npublish: true", "one line"),
+                         ("#", "heading"), ("###", "heading"), ("# #", "heading"), ("## ## ##", "heading"),
+                         ("<<<<<<< HEAD", "conflict marker"), ("=======", "conflict marker"), ("a\x00b", "NUL"), ("a \ud800", "Unicode"),
+                         ("token = abcdefghijklmnop1234567", "secret"), ("x" * 201, "at most 200")):
+            with self.subTest(heading=bad):
+                self.refused(lambda bad=bad: self.add(bad), why)
+        self.assertEqual(self.read(self.EX), before)
+        self.assertEqual(len(git(self.origin, "log", "--oneline").splitlines()), 1)
+        self.add("  ## Fresh, new!  ")
+        self.assertTrue(self.read(self.EX).endswith("\n\n## Fresh, new!\n\nx\n"))
+
+    def test_an_existing_heading_is_found_whatever_it_holds(self):
+        odd = ["Long " + "word " * 60 + "end", "token = abcdefghijklmnop1234567", "Uses <!-- list-sync:start --> here", "=======", "Tab\tand \u2028 more"]
+        for name in odd:
+            with self.subTest(heading=name):
+                self.other_push(self.EX, note(["type/reference", "area/tools"], body="# T\n\n## %s\n\nOld.\n\n## After\n" % name))
+                self.w.ready()
+                if "list-sync" in name:             # a section with a managed marker stays closed
+                    self.refused(lambda: self.add(name, "New."), "list-sync")
+                    continue
+                self.add(name, "New.")
+                self.assertIn("## %s\n\nNew.\n\n## After\n" % name, self.read(self.EX))
+
+    def test_two_harmless_halves_do_not_make_a_marker(self):
+        half, rest = "x <!--", "list-sync:start -->"
+        self.refused(lambda: self.add(half, rest), "list-sync")
+        self.refused(lambda: self.create(title=half, path="Inbox/Half.md", body=rest), "list-sync")
+        self.update(self.EX, "append", text="An open comment <!--")
+        self.refused(lambda: self.update(self.EX, "append", text=rest), "list-sync")
+        self.assertIsNone(self.read("Inbox/Half.md"))
+        self.assertFalse(self.w.sync.dirty())
+        self.update("Notes/Synced.md", "append", text="Beside a managed block is fine.")
+
+    def test_title_summary_and_tags(self):
+        mark = "<!-- list-sync:start -->"
+        for kw in (dict(title=mark), dict(summary=mark), dict(tags=["type/reference", "area/tools", mark])):
+            self.refused(lambda kw=kw: self.create(**kw), "")
+        self.refused(lambda: self.update(self.EX, "frontmatter", summary=mark), "list-sync")
+        self.refused(lambda: self.update(self.EX, "frontmatter", tags_add=[mark]), "type/name")
+        for end in ("\n", "\r\n", "\r"):
+            for kw in (dict(title="a%sb" % end), dict(summary="a%sb" % end), dict(tags=["type/reference", "area/tools%spublish: true" % end]),
+                       dict(tags=["type/reference", "#%sarea/tools" % end])):
+                self.refused(lambda kw=kw: self.create(**kw), "")
+            self.refused(lambda: self.update(self.EX, "frontmatter", summary="a%spublish: true" % end), "one line")
+            self.refused(lambda: self.update(self.EX, "frontmatter", tags_add=["type/log%s  - x/y" % end]), "type/name")
+        self.assertFalse(os.path.exists(self.w.path_of("Inbox/New Note.md")))
+
+
 class ThroughTheServer(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.mkdtemp(prefix="notes-test-")
@@ -953,6 +1012,18 @@ class ThroughTheServer(unittest.TestCase):
         self.addCleanup(lambda: [f.close() for f in self.fakes.values()])
         self.server = T.make_server(self.fakes, MCP_NOTES_DIR=self.repo, **LAYOUT_ENV)
         self.addCleanup(os.unlink, self.server.log_path)
+
+    def test_a_long_heading_reaches_the_writer_whole(self):
+        long = "Long " + "word " * 60 + "end"
+        T.call(self.server, "notes_create", {"title": "Long", "body": "## %s\n\nOld." % long, "tags": ["type/idea", "area/tools"]})
+        path = os.path.join(self.repo, "personal", "Inbox", "Long.md")
+        v = text_version(open(path).read())
+        r = T.call(self.server, "notes_update", {"path": "Inbox/Long.md", "expected_version": v, "mode": "replace_section", "heading": long, "text": "New."})
+        self.assertFalse(r.get("isError"), T.body(r))
+        self.assertTrue(open(path).read().endswith("## %s\n\nNew.\n" % long))
+        r = T.call(self.server, "notes_update", {"path": "Inbox/Long.md", "expected_version": T.data(r)["version"], "mode": "replace_section",
+                                                 "heading": long + " two", "text": "x", "create_if_missing": True})
+        self.assertIn("at most 200", T.body(r)["error"])                 # refused, not cut short and added
 
     def test_tools_exist_only_with_a_write_clone(self):
         self.assertIn("notes_create", self.server.tools)

@@ -135,6 +135,23 @@ def check_text(text, what="text", rules=None):
         raise ToolError("%s looks like it holds a secret (key, token or password): refer to it by name instead" % what)
 
 
+def no_new_marker(new, old, rules):
+    """Refuse an edit that leaves the note with more managed markers than it had. Each field is checked by itself; this
+    sees what two of them make together, or a field and the line before it."""
+    added = Counter(rules.marker_re.findall(new)) - Counter(rules.marker_re.findall(old)) if rules.marker_re else None
+    if added:
+        raise ToolError("the edit would add a %s marker: that block belongs to another tool" % min(added))
+
+
+def new_heading(heading, rules):
+    """The text of a heading about to be written, checked as any other text is."""
+    name = one_line((heading or "").strip().lstrip("#"), "heading", 200)
+    if not name.strip("# \t"):
+        raise ToolError("heading needs some text besides # signs")
+    check_text(name, "heading", rules)
+    return name
+
+
 EDITABLE_FRONT = {"summary", "status", "tags"}
 
 
@@ -466,6 +483,7 @@ class NotesWriter:
         lines += ["  - %s" % t for t in dict.fromkeys(tags)]
         lines += ["aliases: []", "status: %s" % status, "summary: %s" % yaml_scalar(summary), "---", ""]
         text = "\n".join(lines) + "\n" + heading + body.strip("\n") + "\n"
+        no_new_marker(text, "", self.rules)
         with self.lock:
             self.ready()
             if os.path.exists(self.path_of(rel)):
@@ -491,7 +509,6 @@ class NotesWriter:
             raise ToolError("replace_body overwrites the whole note: ask the owner, then call again with confirm=true", needs_owner=True)
         if mode in ("append", "replace_section", "replace_body"):
             check_text(text, "text", self.rules)
-            check_unicode(heading or "", "heading")
             text = plain(text)
             if mode != "replace_body" and not text.strip():
                 raise ToolError("text is required")
@@ -534,6 +551,7 @@ class NotesWriter:
             if note_front(new) is None and m:
                 raise ToolError("the edit would leave the frontmatter unreadable")
             front_change(current, new)
+            no_new_marker(new, current, self.rules)
             new = with_ends(raw, new)
             self.write(rel, new)
             out = dict(self.commit(rel, "update", agent, new, previous=raw), changed=True, mode=mode)
@@ -585,7 +603,7 @@ class NotesWriter:
         if hit is None:
             if not create_if_missing:
                 raise ToolError("no heading %r in the note; pass create_if_missing to add it at the end" % heading)
-            return body.rstrip("\n") + "\n\n## %s\n\n%s\n" % (heading.strip().lstrip("#").strip(), text.strip("\n"))
+            return body.rstrip("\n") + "\n\n## %s\n\n%s\n" % (new_heading(heading, self.rules), text.strip("\n"))
         start, level = hit
         end = next((i for i, lv, t in heads if i > start and lv <= level), len(lines))
         block = next((m for m in (self.rules.marker_re.search(l) for l in lines[start:end]) if m), None) if self.rules.marker_re else None

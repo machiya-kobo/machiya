@@ -8,6 +8,7 @@
   - `replaced` (new) names a field both edits changed (`summary`, say), whose other value yours replaced. Yours won before too, without a word.
   - A note moved or deleted meanwhile has its own `conflict` text: your change may be in the note at its new path, so look before you redo it.
 - **Text that isn't UTF-8 no longer fails a write that landed**, when the other edit brought it. A note that holds some can be updated, and those bytes stay as they are. Text sent to `notes_create` or `notes_update` must still be valid Unicode, and the refusal now says so.
+- **A heading that `replace_section` adds is checked like any other text**, is one line and has at most 200 characters. The managed-block check also looks at the note as a whole before it is written, for `notes_create` too. An existing heading is found as before, now up to 1,000 characters long.
 - `notes_create` with CRLF in the body writes plain line ends and no longer reports a conflict nobody caused.
 
 ## 0.14.1

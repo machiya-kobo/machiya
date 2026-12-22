@@ -43,7 +43,7 @@ def notes_update(ctx, args):
         raise ToolError("summary must be a string")
     return ctx.server.notes.update(
         arg_str(args, "path", maxlen=300), arg_str(args, "expected_version", maxlen=20), arg_str(args, "mode", maxlen=20), ctx.agent,
-        text=text, heading=arg_str(args, "heading", maxlen=200), create_if_missing=args.get("create_if_missing") is True,
+        text=text, heading=arg_str(args, "heading", maxlen=1000), create_if_missing=args.get("create_if_missing") is True,
         join=arg_str(args, "join", "paragraph", 10), confirm=args.get("confirm") is True,
         tags_add=arg_list(args, "tags_add", 10, 60), tags_remove=arg_list(args, "tags_remove", 10, 60), summary=summary,
         status=arg_str(args, "status", "", 10) or None)
