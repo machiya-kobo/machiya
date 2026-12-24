@@ -18,7 +18,7 @@ def file_name(title):
 
 
 def notes_create(ctx, args):
-    title = arg_str(args, "title", maxlen=300)
+    title = arg_str(args, "title", maxlen=120)
     path = arg_str(args, "path", maxlen=300)
     if not path:
         folder = arg_str(args, "folder", "", 120).strip("/") or ctx.server.notes.rules.default_folder
@@ -27,7 +27,7 @@ def notes_create(ctx, args):
     body = args.get("body", "")
     if not isinstance(body, str):
         raise ToolError("body must be a string")
-    out = ctx.server.notes.create(path, title, body, arg_list(args, "tags", 12, 60), arg_str(args, "summary", "", 600), status, ctx.agent)
+    out = ctx.server.notes.create(path, title, body, arg_list(args, "tags", 12, 60), arg_str(args, "summary", "", 200), status, ctx.agent)
     kura = ctx.server.config.public.get("kura")
     if kura:
         out["url"] = "%s/n/%s" % (kura, out["path"][:-3].replace(" ", "%20"))
@@ -55,7 +55,7 @@ TOOLS = [
          "one-line summary. Tags must already exist (a new tag is the owner's). Not for board cards (board_add_backlog) or folders "
          "another tool manages (a refusal says so). Fails if a note with that name exists anywhere. Never put secrets in a note: "
          "refer to the secret by name.",
-         {"title": s("The note's title"), "body": s("Markdown body (an H1 with the title is added if missing)"),
+         {"title": s("The note's title, up to 120 characters"), "body": s("Markdown body (an H1 with the title is added if missing)"),
           "tags": {"type": "array", "items": {"type": "string"}, "description": "Existing tags, kind/name, e.g. topic/python"},
           "summary": s("One line, up to 200 characters (empty allowed)"), "folder": s("Folder (default: the server's default folder)"),
           "path": s("Or the full path, Folder/Name.md"), "status": s("draft (default) or active", enum=["draft", "active"])},

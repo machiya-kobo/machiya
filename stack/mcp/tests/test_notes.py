@@ -289,6 +289,8 @@ class Create(Base):
         self.refused(lambda: self.create(summary="two\nlines"), "one line")
         self.refused(lambda: self.create(title="a\nb"), "one line")
         self.refused(lambda: self.create(title=""), "title")
+        self.refused(lambda: self.create(title="x" * 121), "title is too long: 121 characters, at most 120")
+        self.refused(lambda: self.create(summary="x" * 700), "summary is too long: 700 characters, at most 200")
         self.create(status="active")
 
     def test_body_rules(self):

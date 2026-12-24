@@ -22,7 +22,7 @@ from vaultkit.frontmatter import EditError, edit_front, yaml_scalar
 from vaultkit.git import TEXT, borrow
 from vaultkit.gitsync import GitSync
 
-from rooms import ToolError
+from rooms import ToolError, fits
 from textver import plain, text_version
 
 MAX_BODY = 100_000
@@ -104,9 +104,7 @@ def one_line(text, what, limit):
     text = (text or "").strip()
     if "\n" in text or "\r" in text:
         raise ToolError("%s must be one line" % what)
-    if len(text) > limit:
-        raise ToolError("%s is at most %d characters" % (what, limit))
-    return text
+    return fits(text, what, limit)
 
 
 def check_unicode(text, what):

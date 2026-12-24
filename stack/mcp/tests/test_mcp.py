@@ -605,6 +605,46 @@ class BoardWrites(Base):
             self.assertTrue(call(self.server, name, args)["isError"], name)
         self.assertFalse(self.konbini_writes())
 
+    # what each text argument holds; the rest of the call is right
+    TEXTS = [("board_set_next", "next", 300, {"slug": "alpha"}), ("board_block", "reason", 200, {"slug": "alpha"}),
+             ("board_log", "message", 300, {"slug": "alpha"}), ("board_move", "log", 300, {"slug": "alpha", "column": "done"}),
+             ("board_set_stream", "stream", 80, {"slug": "alpha"}), ("board_set_goal", "goal", 80, {"slug": "alpha"}),
+             ("board_add_backlog", "title", 120, {"area": "tools", "summary": "One line", "even_if_similar": True}),
+             ("board_add_backlog", "summary", 200, {"area": "tools", "title": "Zebra crossing", "even_if_similar": True}),
+             ("garden_suggest", "reason", 300, {"note": "Projects/Alpha.md"})]
+
+    def written(self):
+        return [w for f in self.fakes.values() for w in f.writes()]
+
+    def test_a_text_over_the_limit_is_refused_with_both_numbers_and_nothing_is_written(self):
+        """0.14.3: it was cut without a word and the answer said it was saved (a next step lost its end)."""
+        for name, key, limit, rest in self.TEXTS:
+            for size in (limit + 1, 5000):
+                with self.subTest(tool=name, key=key, size=size):
+                    r = call(self.server, name, dict(rest, **{key: "é" * size}))
+                    self.assertTrue(r.get("isError"))
+                    self.assertIn("%s is too long: %d characters, at most %d" % (key, size, limit), body(r)["error"])
+                    self.assertEqual(body(r)["code"], "too_long")
+                    self.assertFalse(self.written())
+
+    def test_a_text_at_the_limit_arrives_whole(self):
+        for name, key, limit, rest in self.TEXTS:
+            with self.subTest(tool=name, key=key):
+                before = len(self.written())
+                r = call(self.server, name, dict(rest, **{key: "  " + "é" * limit + " "}))         # spaces around it don't count
+                self.assertFalse(r.get("isError"), r)
+                sent = json.dumps([x["body"] for x in self.written()[before:]], ensure_ascii=False)
+                self.assertIn("é" * limit, sent)
+
+    def test_a_list_entry_over_the_limit_is_refused(self):
+        r = call(self.server, "board_set_dependencies", {"slug": "alpha", "add": ["x" * 121]})
+        self.assertIn("an entry in add is too long: 121 characters, at most 120", body(r)["error"])
+        self.assertFalse(self.konbini_writes())
+
+    def test_a_search_is_not_cut_to_another_search(self):
+        r = call(self.server, "notes_search", {"q": "x" * 301})
+        self.assertIn("q is too long: 301 characters, at most 300", body(r)["error"])
+
     def test_tag_only_existing_topic_and_machine_tags_and_never_confirm_new_tags(self):
         for bad in ("area/tools", "status/active", "type/project", "topic/", "TOPIC/X", "topic/a b"):
             r = call(self.server, "board_tag", {"slug": "alpha", "add": [bad]})

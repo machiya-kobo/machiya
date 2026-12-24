@@ -1,5 +1,12 @@
 # Changelog: machiya-mcp
 
+## 0.14.3
+
+- **Text that is too long is refused, not cut.** `board_set_next`, `board_log`, `board_block`, `board_move` (its `log`), `board_set_stream`, `board_set_goal` and `board_add_backlog` kept the first 80 to 300 characters, dropped the rest without a word and answered that all was saved. Now they answer `next is too long: 342 characters, at most 300`, with `code: "too_long"`, and nothing is written. The limits are the same as before and stand in each tool's description.
+- The same goes for every other text and list entry a tool takes: a long search, path or tag was cut to a different one. `notes_create` and `notes_update` refused before and now name both numbers.
+- A topic of 36 to 40 characters written as `topic/<name>` works in `board_add_backlog`. It was cut and then called unknown.
+- vaultkit 0.44.3 → 0.44.4. The tools don't use what changed.
+
 ## 0.14.2
 
 - **`notes_update` keeps a note's line ends**, in every mode. A note with CRLF line ends was rewritten with plain ones. New text takes the note's line ends; in a note that mixes them, the lines an edit doesn't touch stay as they are and new ones take the most common. A commit that fails puts the same bytes back. Versions don't change: line ends never counted.

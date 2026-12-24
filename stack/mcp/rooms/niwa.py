@@ -8,10 +8,10 @@ from . import kura
 
 def garden_suggest(ctx, args):
     note = arg_str(args, "note", maxlen=400)
-    reason = arg_str(args, "reason", maxlen=600)
+    reason = arg_str(args, "reason", maxlen=300)
     if not note or not reason:
         raise ToolError("note and reason are required: say why this note belongs in the garden")
-    if len(reason) > 300 or "\n\n" in reason:
+    if "\n\n" in reason:
         raise ToolError("reason is a short paragraph of at most 300 characters")
     if "/" not in note and not note.endswith(".md"):       # a card slug: its note is the card's path
         if not ctx.has("konbini"):

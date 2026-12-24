@@ -4,7 +4,7 @@ from datetime import date
 from difflib import SequenceMatcher
 from urllib.parse import quote
 
-from . import BOARD_WRITE, IDEMPOTENT, WRITE, ToolError, arg_int, arg_list, arg_slug, arg_str, n, s, tool
+from . import BOARD_WRITE, IDEMPOTENT, WRITE, ToolError, arg_int, arg_line, arg_list, arg_slug, arg_str, n, s, tool
 
 COLUMNS = ("backlog", "ready", "wip", "blocked", "done", "archived")
 ROW = ("slug", "title", "board", "priority", "area", "next", "waiting", "stream", "dependsOn", "due", "updated")
@@ -104,12 +104,6 @@ NEW_TOPICS_MIN = (0, 22, 0)                                 # the first Konbini 
 LOG_GAP = 600      # seconds: one board_log per card per caller
 
 
-def one_line(text, key, maxlen):
-    if "\n" in text or "\r" in text:
-        raise ToolError("%s must be one line" % key)
-    return text[:maxlen]
-
-
 def card_row(ctx, card):
     r = row(card)
     r["url"] = "%s/p/%s" % (ctx.public("konbini"), card.get("slug"))
@@ -166,10 +160,10 @@ def similar_cards(title, cards):
 
 
 def board_add_backlog(ctx, args):
-    title = one_line(arg_str(args, "title", maxlen=200), "title", 120)
+    title = arg_line(args, "title", 120)
     area = arg_str(args, "area", maxlen=40).lower()
-    summary = one_line(arg_str(args, "summary", maxlen=400), "summary", 200)
-    topics = [t[6:] if t.startswith("topic/") else t for t in arg_list(args, "topics", 5, 41)]
+    summary = arg_line(args, "summary", 200)
+    topics = [t[6:] if t.startswith("topic/") else t for t in arg_list(args, "topics", 5, 46)]
     new_topics = new_topic_names(args, 5)
     if not (title and area and summary):
         raise ToolError("title, area and summary are required")
@@ -219,7 +213,7 @@ def board_move(ctx, args):
         raise ToolError("column must be one of " + ", ".join(COLUMNS))
     if column == "archived" and args.get("confirm") is not True:
         raise ToolError("archiving hides the card from the board: ask the owner, then call again with confirm=true", needs_owner=True)
-    note = one_line(arg_str(args, "log", maxlen=400), "log", 300)
+    note = arg_line(args, "log", 300)
     card = patch(ctx, slug, {"board": column})
     if note:
         ctx.write("konbini", "POST", "/api/cards/%s/events" % quote(slug), {"type": "comment", "body": note})
@@ -228,11 +222,11 @@ def board_move(ctx, args):
 
 
 def board_set_next(ctx, args):
-    return patch(ctx, arg_slug(args, "slug"), {"next": one_line(arg_str(args, "next", maxlen=600), "next", 300)})
+    return patch(ctx, arg_slug(args, "slug"), {"next": arg_line(args, "next", 300)})
 
 
 def board_block(ctx, args):
-    reason = one_line(arg_str(args, "reason", maxlen=400), "reason", 200)
+    reason = arg_line(args, "reason", 200)
     if not reason:
         raise ToolError("reason is required: what the card is waiting on")
     return patch(ctx, arg_slug(args, "slug"), {"status": "blocked", "waiting": reason})
@@ -246,11 +240,11 @@ def board_set_priority(ctx, args):
 
 
 def board_set_stream(ctx, args):
-    return patch(ctx, arg_slug(args, "slug"), {"stream": one_line(arg_str(args, "stream", maxlen=160), "stream", 80)})
+    return patch(ctx, arg_slug(args, "slug"), {"stream": arg_line(args, "stream", 80)})
 
 
 def board_set_goal(ctx, args):
-    return patch(ctx, arg_slug(args, "slug"), {"goal": one_line(arg_str(args, "goal", maxlen=160), "goal", 80)})
+    return patch(ctx, arg_slug(args, "slug"), {"goal": arg_line(args, "goal", 80)})
 
 
 def board_set_due(ctx, args):
@@ -339,7 +333,7 @@ def board_tag(ctx, args):
 
 def board_log(ctx, args):
     slug = arg_slug(args, "slug")
-    message = one_line(arg_str(args, "message", maxlen=600), "message", 300)
+    message = arg_line(args, "message", 300)
     if not message:
         raise ToolError("message is required")
     key, now = (ctx.login, slug), ctx.server.clock()
@@ -388,7 +382,7 @@ TOOLS = [
          "creating, unless even_if_similar is true. The area and topics must already exist: a new area is the owner's to create "
          "(the call says so). A new topic: ask the owner first; pass its name in new_topics only after a yes in the conversation, "
          "never infer it. Summary is one line.",
-         {"title": s("Card title"), "area": s("An existing area, e.g. tools"), "summary": s("One line"),
+         {"title": s("Card title, up to 120 characters"), "area": s("An existing area, e.g. tools"), "summary": s("One line, up to 200 characters"),
           "topics": {"type": "array", "items": {"type": "string"}, "description": "Topics, without topic/"},
           "new_topics": {"type": "array", "items": {"type": "string"},
                          "description": "Topics in topics that do not exist yet, which the owner has just approved (without topic/). "
@@ -396,19 +390,19 @@ TOOLS = [
           "even_if_similar": {"type": "boolean", "description": "Create even if similar cards or notes exist"}},
          ["title", "area", "summary"], WRITE, board_add_backlog, BOARD_WRITE),
     tool("board_move", "Move a card to a column. Done cards should get a one-line log (log). Archiving needs confirm=true after the owner agrees.",
-         {"slug": SLUG, "column": s("Target column", enum=list(COLUMNS)), "log": s("Optional log line (e.g. what shipped)"),
+         {"slug": SLUG, "column": s("Target column", enum=list(COLUMNS)), "log": s("Optional log line (e.g. what shipped), up to 300 characters"),
           "confirm": {"type": "boolean", "description": "Required to archive"}}, ["slug", "column"], IDEMPOTENT, board_move, BOARD_WRITE),
     tool("board_set_next", "Set a card's next action (one line; empty clears it).",
-         {"slug": SLUG, "next": s("The next action")}, ["slug", "next"], IDEMPOTENT, board_set_next, BOARD_WRITE),
+         {"slug": SLUG, "next": s("The next action, up to 300 characters")}, ["slug", "next"], IDEMPOTENT, board_set_next, BOARD_WRITE),
     tool("board_block", "Mark a card blocked and say what it waits on.",
-         {"slug": SLUG, "reason": s("What it is waiting on")}, ["slug", "reason"], IDEMPOTENT, board_block, BOARD_WRITE),
+         {"slug": SLUG, "reason": s("What it is waiting on, up to 200 characters")}, ["slug", "reason"], IDEMPOTENT, board_block, BOARD_WRITE),
     tool("board_set_priority", "Set a card's priority.",
          {"slug": SLUG, "priority": s("high, normal or low", enum=["high", "normal", "low"])}, ["slug", "priority"], IDEMPOTENT,
          board_set_priority, BOARD_WRITE),
     tool("board_set_stream", "Set a card's workstream (empty string clears it).",
-         {"slug": SLUG, "stream": s("Stream name")}, ["slug", "stream"], IDEMPOTENT, board_set_stream, BOARD_WRITE),
+         {"slug": SLUG, "stream": s("Stream name, up to 80 characters")}, ["slug", "stream"], IDEMPOTENT, board_set_stream, BOARD_WRITE),
     tool("board_set_goal", "Set the goal a card counts toward (empty string clears it).",
-         {"slug": SLUG, "goal": s("Goal name")}, ["slug", "goal"], IDEMPOTENT, board_set_goal, BOARD_WRITE),
+         {"slug": SLUG, "goal": s("Goal name, up to 80 characters")}, ["slug", "goal"], IDEMPOTENT, board_set_goal, BOARD_WRITE),
     tool("board_set_due", "Set a card's due date, YYYY-MM-DD (empty string clears it). A goal's target is its cards' latest due.",
          {"slug": SLUG, "due": s("YYYY-MM-DD, or empty")}, ["slug", "due"], IDEMPOTENT, board_set_due, BOARD_WRITE),
     tool("board_set_repos",

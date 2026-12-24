@@ -27,11 +27,19 @@ def tool(name, description, properties=None, required=(), annotations=None, hand
             "annotations": annotations or READ, "handler": handler, "limits": tuple(limits), "requires": requires}
 
 
+def fits(text, key, maxlen):
+    """The text, or a refusal with both numbers. Never cut: the caller would think all of it was used or saved."""
+    if len(text) > maxlen:
+        raise ToolError("%s is too long: %d characters, at most %d. Nothing was changed: send a shorter one" % (key, len(text), maxlen),
+                        code="too_long")
+    return text
+
+
 def arg_list(args, key, maxitems=20, maxlen=80):
     v = args.get(key) or []
     if not isinstance(v, list) or len(v) > maxitems or not all(isinstance(x, str) for x in v):
         raise ToolError("%s must be a list of at most %d strings" % (key, maxitems))
-    return [x.strip()[:maxlen] for x in v if x.strip()]
+    return [fits(x.strip(), "an entry in %s" % key, maxlen) for x in v if x.strip()]
 
 
 def s(description, **kw):
@@ -48,7 +56,15 @@ def arg_str(args, key, default="", maxlen=500):
         return default
     if not isinstance(v, str):
         raise ToolError("%s must be a string" % key)
-    return v.strip()[:maxlen]
+    return fits(v.strip(), key, maxlen)
+
+
+def arg_line(args, key, maxlen):
+    """A text that is one line: a card's title, next step, log line."""
+    v = arg_str(args, key, maxlen=maxlen)
+    if "\n" in v or "\r" in v:
+        raise ToolError("%s must be one line" % key)
+    return v
 
 
 def arg_int(args, key, default, lo=0, hi=100):
