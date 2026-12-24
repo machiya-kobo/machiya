@@ -5,6 +5,7 @@
 - **"All up" only while it's known.** When the page can't reach Machiya, or the last round of checks is more than five minutes old (three rounds, with a longer `LANDING_POLL`), the pill turns yellow and says when the last good check was ("Last check 14:34"), and the footer says "last checked 3 h ago, at 14:34". Both kept saying "All up" and "checked just now". The status page's headline does the same ("Not checked since 14:34").
 - Waking a phone or a laptop says so at once, before the new answer arrives. A request that never ends is given up after 20 seconds, and another page in place of this one (a hotel's sign-in) no longer counts as an answer.
 - The pill and the footer stay current while there is text in the search field; the text stays, too.
+- The base image is pinned to its current digest.
 
 ## 0.11.0
 
