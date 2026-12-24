@@ -107,6 +107,14 @@ Sections come in a fixed order: `wip` (WIP over the area's limit; 3 per area by 
 
 **Text limits in a PATCH (Konbini 0.34.3):** `next` and `summary` hold 500 characters, `blocked_by` (`waiting`) 300, `title`, `stream` and `goal` 120, counted after line breaks and runs of spaces become one space. A longer text is 422 ("next is too long: 612 characters, the board keeps 500") and nothing is written; before, it was cut without a word. Sending back a longer text the note already has isn't a change, and the note keeps it whole.
 
+**Text limits everywhere else (Konbini 0.34.4):** the same rule and the same words for every text a caller sends, so nothing is cut without a word any more. Over the limit is 422 and nothing is written.
+- `POST /api/cards` and `/new`: `title`, `stream` and `project` 120, `summary` 500, `description` 20,000. Its refusal now reads as the others do ("description is too long: 20412 characters, the board keeps 20000").
+- `POST /api/cards/<slug>/events`: `body` 2,000 ("comment is too long: …"), `type` 20. A retry with the `client_id` of an event already written still answers with that event.
+- The card form (`POST /p/<slug>`): `comment` 2,000, checked before the fields are written, so a refused form saves nothing.
+- `reason` with `outcome: "wontdo"`: 300.
+- `POST /share` is the exception, since a phone's share sheet can't correct anything: it never refuses for length. The card's title (120) and summary (300) are shortened with "…", and the description holds the whole title, text and address. It accepts a `client_id`.
+- A refused page form (not `/api/`) answers with the "Not Saved" page: the reason is the first `main.msg p`, and the form is on it again as it was filled in.
+
 **`stream` in a PATCH:** the card's workstream, a string (a name, or a `[[link]]` kept as written); `""` removes the field. Written as the `stream:` scalar (the frontmatter schema) and logged as a change. `pm stream <slug> <name|->` sets or clears it.
 
 **`repos` in a PATCH (Konbini 0.31.0, the Now page's stage 2; machiya-mcp 0.13.0's `board_set_repos`):** a list of repo names, or one string of names separated by commas; each is 1-100 characters of `[A-Za-z0-9._-]` (a URL is cut to its last segment, `.git` dropped), deduplicated case-insensitively, keeping the first spelling. Written as the `repos:` block list, and a legacy `repo:` is removed in the same write (its value is kept only if it's in the new list). Logged as a change. `[]` or `""` removes both. The board sets it when the owner confirms a mapping; machiya-mcp `board_set_repos(slug, repos)` sends it.
