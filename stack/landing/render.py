@@ -199,8 +199,9 @@ def running_item(key, a, logs):
 
 # -- the page --------------------------------------------------------------------------------------------------------
 
-def main_html(snap, history, logs, links, targets, now, tz=None):
-    """The <main> of the landing page (landing.js swaps it in place on its refresh)."""
+def main_html(snap, history, logs, links, pages, now, tz=None):
+    """The <main> of the status page (landing.js swaps it in place on its refresh). pages: each app's address for people
+    (Config.pages), never one only the server can open."""
     apps = snap["apps"]
     ov = snap["overall"]
     present = sum(1 for a in apps.values() if a["state"] != "absent")
@@ -213,16 +214,16 @@ def main_html(snap, history, logs, links, targets, now, tz=None):
     out.append('<h2 class="sechead" id="rooms">Rooms</h2><div class="tiles">')
     for key, name, group, what in probes.APPS:
         if group == "rooms":
-            out.append(tile(key, name, what, apps[key], links.get(key) or targets.get(key)))
+            out.append(tile(key, name, what, apps[key], links.get(key) or pages.get(key)))
     out.append('</div>')
     for group, heading in (("engines", "Engines"), ("services", "Stack Services")):
         out.append('<h2 class="sechead">%s</h2><ul class="list card apps">' % heading)
         for key, name, g, what in probes.APPS:
             if g != group:
                 continue
-            href = links.get(key) or (targets.get(key) if group == "engines" else "")
-            if group == "services" and key != "vault-mirror" and targets.get(key):
-                href = targets[key].rstrip("/") + "/api/status"
+            href = links.get(key) or (pages.get(key) if group == "engines" else "")
+            if key == "smallweb" and pages.get(key):       # the one service with a page of its own
+                href = pages[key].rstrip("/") + "/"
             out.append(row(key, name, what, apps[key], href))
         out.append('</ul>')
     out.append('<h2 class="sechead" id="sync">Sync</h2>')
@@ -295,9 +296,9 @@ def shell_page(ctx, title, current, links, body, scripts=True):
                       icons=ICONS, prefs_url=getattr(ctx, "prefs_url", ""), who=who)
 
 
-def page(ctx, snap, history, logs, links, targets, now, tz=None):
+def page(ctx, snap, history, logs, links, pages, now, tz=None):
     return shell_page(ctx, house.title(ROOM, "Status"), "status", links,
-                      main_html(snap, history, logs, links, targets, now, tz) + footer(snap, now, tz))
+                      main_html(snap, history, logs, links, pages, now, tz) + footer(snap, now, tz))
 
 
 ACCOUNT_NOTE = {"nogon": "Signed in with Nogon. Signing out ends the session in every room.",

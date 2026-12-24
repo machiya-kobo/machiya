@@ -68,6 +68,13 @@ def csv(raw):
     return {x.strip() for x in (raw or "").split(",") if x.strip()}
 
 
+def openable(url):
+    """An address a person's browser can open: https, or this machine's own. Plain http is how the server reaches a
+    container ("http://smallweb:8080"), so it is never made a link (0.11.2)."""
+    u = urlsplit(url)
+    return u.scheme == "https" or (u.scheme == "http" and probes.is_loopback_host(u.hostname))
+
+
 class Config:
     def __init__(self, env):
         has_file = bool((env.get("MACHIYA_IDENTITY_FILE") or "").strip())
@@ -112,7 +119,9 @@ class Config:
         self.hosts = {h.lower() for h in csv(env.get("LANDING_ALLOWED_HOSTS") or "localhost,127.0.0.1,[::1]")}
         self.links = house.rooms(env)                     # MACHIYA_ROOMS: the rooms' and engines' public addresses
         self.targets = dict(self.links)                   # where each app is polled
-        self.targets.update(pairs(env.get("LANDING_APPS")))     # more apps: machiya-mcp=…,smallweb=…
+        more = pairs(env.get("LANDING_APPS"))             # more apps: machiya-mcp=…,smallweb=…
+        self.targets.update(more)
+        self.pages = dict({k: v for k, v in more.items() if openable(v)}, **self.links)   # what the status page links: never a probe's address
         self.targets.update(pairs(env.get("LANDING_PROBES")))   # a different address to poll (nogon=http://nogon:4433)
         mirror = (env.get("LANDING_MIRROR_STATUS") or "").strip()
         if mirror:
@@ -505,7 +514,7 @@ def make_handler(landing):
                 return self.send(200, render.settings(ctx, config.links, VERSION), headers=[("Cache-Control", "no-store")] + cookies)
             if path == "/status":
                 snap = landing.current()
-                return self.send(200, render.page(ctx, snap, landing.history, landing.logs, config.links, config.targets,
+                return self.send(200, render.page(ctx, snap, landing.history, landing.logs, config.links, config.pages,
                                                   landing.now(), config.tz), headers=[("Cache-Control", "no-store")] + cookies)
             if path == "/":
                 snap = landing.current()

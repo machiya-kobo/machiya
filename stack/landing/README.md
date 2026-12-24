@@ -20,8 +20,8 @@ Hister is now Nogon: since 0.8.0 the old names (`LANDING_HISTER_TOKEN_FILE`, `LA
 | Setting | Default | Meaning |
 |---|---|---|
 | `MACHIYA_ROOMS` | none | the rooms' and engines' public addresses (`shiori=…,konbini=…,niwa=…,kura=…,nogon=…,searxng=…,machiya=…`), as in every room: the links, the Rooms menu, and where each is polled; `machiya=` is this page's own address (the rooms' Rooms menu and footer link here) |
-| `LANDING_APPS` | none | the stack's services, `machiya-mcp=https://…,smallweb=https://…` |
-| `LANDING_PROBES` | none | a different address to poll than to link, per app (`nogon=http://nogon:4433`) |
+| `LANDING_APPS` | none | the stack's services, `machiya-mcp=https://…,smallweb=https://…`. The status page links smallweb there when the address is `https` (or this machine's own) |
+| `LANDING_PROBES` | none | a different address to poll than to link, per app (`nogon=http://nogon:4433`); the status page never links it |
 | `LANDING_MIRROR_STATUS` | none | vault-mirror's `status.json` (its volume, mounted read-only) |
 | `LANDING_CODE_STATUS` | none | code-import's `status.json` (a read-only copy): the code-import row and Sync's Repos indexed; missing: quiet |
 | `LANDING_FEED_STATUS` | none | feed-import's `status.json` (its data volume, mounted read-only): the feed-import row and Sync's Feeds read |

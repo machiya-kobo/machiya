@@ -43,6 +43,8 @@ Code: [stack/landing/](../../stack/landing/) (settings in its README). It shares
 | **Sync** | the vault's last pull (Kura; the mirror), the board's commit against the vault's head and its LiveSync cycle (Konbini), unpushed garden writes (Niwa), the notes' last push into Nogon (Kura), Nogon's newest page, **Feeds read** (feed-import: its last good run, pages added in the last day from the page's own samples, failed runs) and **Repos indexed** (code-import: the same, for code documents) |
 | **Recent Deploys** | version changes the page saw itself ([below](#recent-deploys-where-they-come-from)), with the changelog lines that came with them |
 
+A name is a link only when it opens a page: the rooms and engines at their `MACHIYA_ROOMS` address, smallweb at its `LANDING_APPS` address. machiya-mcp, vault-mirror, feed-import and code-import have no page, so they are plain text. An address from `LANDING_PROBES` is for the server's checks and is never a link.
+
 Where each app's state comes from:
 
 | App | Asks | Also shows |

@@ -201,6 +201,46 @@ class Home(Served):
         self.assertEqual(json.loads(self.get("/api/today"))["missing"], {"konbini": "silent", "kura": "silent", "niwa": "silent"})
 
 
+class StatusLinks(Served):
+    """land-6: a name on the status page is a link only when it opens a page."""
+
+    def row(self, html, key):
+        return re.search(r'<li class="app" data-app="%s".*?</li>' % key, html).group(0)
+
+    def test_services(self):
+        files = {}
+        for name in ("feeds", "code", "mirror"):
+            files[name] = os.path.join(self.tmp, name + ".json")
+            with open(files[name], "w") as f:
+                json.dump({"version": "0.1.0", "ok": True, "last_success": NOW - 60, "synced_at": NOW - 60}, f)
+        self.serve(LANDING_FEED_STATUS=files["feeds"], LANDING_CODE_STATUS=files["code"], LANDING_MIRROR_STATUS=files["mirror"])
+        html = self.get("/status")
+        for key in ("feed-import", "code-import", "vault-mirror", "machiya-mcp"):
+            self.assertIn('data-state="up"', self.row(html, key))
+            self.assertNotIn("<a ", self.row(html, key), key)
+        self.assertIn('<a href="%s/">smallweb</a>' % self.fakes["smallweb"].url, self.row(html, "smallweb"))
+        self.assertNotIn(self.tmp, html)
+
+    def test_an_address_only_the_server_can_open_is_never_a_link(self):
+        inside = {k: self.fakes[k].url.replace("127.0.0.1", "localhost") for k in ("nogon", "searxng", "smallweb", "kura")}
+        rooms = "konbini=%s,nogon=https://nogon.example.ts.net" % self.fakes["konbini"].url
+        self.serve(MACHIYA_ROOMS=rooms, LANDING_APPS="smallweb=https://smallweb.example.ts.net",
+                   LANDING_PROBES=",".join("%s=%s" % x for x in inside.items()))
+        html = self.get("/status")
+        for key, url in inside.items():
+            self.assertNotIn(url, html, key)
+        self.assertIn('<a href="https://nogon.example.ts.net">Nogon</a>', self.row(html, "nogon"))
+        self.assertNotIn("<a ", self.row(html, "searxng"))
+        self.assertIn('<a href="https://smallweb.example.ts.net/">smallweb</a>', self.row(html, "smallweb"))
+        self.assertIn('<div class="tile" data-app="kura" data-state="up">', html)
+
+    def test_a_container_name_in_landing_apps(self):
+        with mock.patch.object(probes, "smallweb", lambda *a: probes.result("up", "0.2.0")), \
+                mock.patch.dict(probes.READERS, {"smallweb": lambda *a: probes.result("up", "0.2.0")}):
+            self.serve(LANDING_APPS="smallweb=http://smallweb:8080")
+            self.assertNotIn("<a ", self.row(self.get("/status"), "smallweb"))
+
+
 @unittest.skipUnless(sync_playwright, "no Playwright for Python")
 class Heard(Served):
     """What a screen reader gets, and that the lines fit a phone."""
