@@ -969,7 +969,8 @@ class WrittenOnOneLine(Base):
         self.assertTrue(self.read(self.EX).endswith("\n\n## Fresh, new!\n\nx\n"))
 
     def test_an_existing_heading_is_found_whatever_it_holds(self):
-        odd = ["Long " + "word " * 60 + "end", "token = abcdefghijklmnop1234567", "Uses <!-- list-sync:start --> here", "=======", "Tab\tand \u2028 more"]
+        # an invented token; the mark is for a secret scan in the git hooks of the machine that runs this (the commit is a real one)
+        odd = ["Long " + "word " * 60 + "end", "token = abcdefghijklmnop1234567 gitleaks:allow", "Uses <!-- list-sync:start --> here", "=======", "Tab\tand \u2028 more"]
         for name in odd:
             with self.subTest(heading=name):
                 self.other_push(self.EX, note(["type/reference", "area/tools"], body="# T\n\n## %s\n\nOld.\n\n## After\n" % name))
