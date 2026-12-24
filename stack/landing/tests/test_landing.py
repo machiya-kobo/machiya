@@ -98,9 +98,9 @@ class Stack(unittest.TestCase):
 
     def setUp(self):
         self.fakes = {
-            "kura": Fake({"/api/status": lambda: dict(KURA)}),
-            "konbini": Fake({"/api/health": lambda: dict(KONBINI)}),
-            "niwa": Fake({"/api/status": lambda: dict(NIWA)}),
+            "kura": Fake({"/api/status": lambda: dict(KURA), "/api/recent": {"total": 0, "results": []}}),
+            "konbini": Fake({"/api/health": lambda: dict(KONBINI), "/api/cards": {"cards": []}}),
+            "niwa": Fake({"/api/status": lambda: dict(NIWA), "/feed.xml": (200, "<rss><channel></channel></rss>", "application/rss+xml")}),
             "shiori": Fake({"/": SHIORI}),
             "nogon": Fake(dict(NOGON)),
             "searxng": Fake(SEARXNG),
@@ -138,7 +138,7 @@ class Readers(Stack):
                           "feed-import": "absent", "code-import": "absent"})
         self.assertEqual((a["kura"]["version"], a["kura"]["vaultkit"]), ("0.6.8", "0.17.2"))
         self.assertEqual(a["kura"]["facts"], ["314 notes"])
-        self.assertEqual(a["konbini"]["facts"], ["78 cards"])
+        self.assertEqual(a["konbini"]["facts"], ["0 in WIP", "78 cards"])
         self.assertEqual(a["niwa"]["facts"], ["1 published"])                       # 0.2.0: published only
         self.assertEqual(a["shiori"]["version"], "build 7598f33")
         self.assertEqual(a["nogon"]["facts"], ["1.9k pages"])
@@ -982,13 +982,15 @@ class OwnerToken(Stack):
         self.fakes["niwa"].routes["/feed.xml"] = gated(self.fakes["niwa"], FEED)
         self.fakes["kura"].routes["/api/status"] = dict(KURA, vault_count=2)
 
-    def test_without_the_token_it_degrades_quietly(self):
+    def test_without_the_token_the_page_says_what_is_missing(self):
         snap = self.landing().poll()
         a, t = snap["apps"], snap["today"]
         self.assertEqual(a["kura"]["facts"], ["314 notes", "2 vaults"])          # the open vault_count
         self.assertEqual(a["konbini"]["facts"], ["78 cards"])
         self.assertEqual((t["working"], t["notes"], t["garden"]), (None, None, None))
-        self.assertEqual(snap["overall"]["state"], "up")
+        self.assertEqual(t["missing"], {"konbini": "silent", "kura": "silent", "niwa": "silent"})     # 0.11.2 (was: quietly)
+        self.assertEqual((snap["overall"]["state"], snap["overall"]["silent"]), ("behind", 3))
+        self.assertEqual({a[k]["state"] for k in ("konbini", "kura", "niwa")}, {"up"})
 
     def test_with_the_token_only_owner_reads_carry_it(self):
         snap = self.landing(LANDING_NOGON_TOKEN_FILE=self.path).poll()
@@ -1098,7 +1100,7 @@ class Launcher(Stack):
         self.assertNotIn("javascript:", html.lower())
         self.assertNotIn("data:text", html)
 
-    def test_sections_degrade_quietly(self):
+    def test_sections_degrade(self):
         self.fakes["konbini"].routes["/api/cards"] = (403, "forbidden", "text/plain")
         self.fakes["niwa"].routes["/feed.xml"] = (200, "<html>not a feed", "text/html")
         env = self.env(MACHIYA_ROOMS="konbini=%s,niwa=%s" % (self.fakes["konbini"].url, self.fakes["niwa"].url))
@@ -1106,8 +1108,8 @@ class Launcher(Stack):
         t = l.poll()["today"]
         self.assertEqual((t["working"], t["due"], t["notes"], t["garden"], t["pages"]), (None, None, None, None, None))
         html = render.home_html(l.current(), l.config.links, l.config.targets, "", NOW)
-        self.assertNotIn("Working On", html)
-        self.assertNotIn('class="today"', html)
+        self.assertIn("Konbini is up but didn&#x27;t share its cards.", html)      # 0.11.2: set up, so it says why
+        self.assertNotIn("Notes Changed", html)                                  # not set up: left out
         self.assertIn('data-app="konbini"', html)                       # the tile stays, with the card count
 
     def test_home_page(self):
@@ -1174,7 +1176,7 @@ class Launcher(Stack):
             self.assertIn('<span class="mcount">2 waiting</span>', html)
             snap = dict(snap, extras={"desk": probes.result("down", error="HTTP 401")})
             html = render.home_html(snap, l.config.links, l.config.targets, "", NOW)
-            self.assertIn('<i class="dot" data-state="down" aria-hidden="true"></i>agents</span>', html)
+            self.assertIn('<i class="dot" data-state="down" aria-hidden="true"></i>Down</span>', html)    # 0.11.2: in words
 
     def test_home_extra_rooms(self):
         """0.7.2: an extra room (MACHIYA_EXTRA_ROOMS) gets a launcher tile after the built-in rooms: mark, name, what."""

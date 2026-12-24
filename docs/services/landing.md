@@ -10,7 +10,7 @@ Code: [stack/landing/](../../stack/landing/) (settings in its README). It shares
 
 | Part | From |
 |---|---|
-| the day and a **status pill** ("All up", "1 needs a look", "2 behind"; "Last check 14:34" when that is no longer known), linking `/status` | the status poll |
+| the day and a **status pill** ("All up", "1 needs a look", "3 not answering", "2 behind"; "Last check 14:34" when that is no longer known), linking `/status` | the status poll |
 | **Search everything** | a plain form to Shiori's search page (`LANDING_SEARCH_URL`, `<url>?q=…`). It's another origin, so there are no live results; the page's CSP allows that one form target. Unset: no field |
 | the **rooms**, one count each, in Settings › Rooms' order (one switched off there isn't shown) | Shiori: what it is (search); Konbini's cards in WIP; Niwa's published notes; Kura's notes across every vault; then the extra rooms (`MACHIYA_EXTRA_ROOMS`): one with a status endpoint (`LANDING_EXTRA_STATUS`) says what's waiting on you, or who's online, else what it is; then Nogon's pages and SearXNG's searches today |
 | **Working On** | Konbini `GET /api/cards`: WIP cards in its order (rank, priority), then the most recently updated, with each next step. Top 5; "Now ›" links Konbini's `/now` |
@@ -19,8 +19,21 @@ Code: [stack/landing/](../../stack/landing/) (settings in its README). It shares
 | **Saved & Read** | Nogon's newest pages (without vault notes and code documents), with a feed reader's reads and stars marked ("Read in NewsBlur"); its link opens Nogon. It's at most a poll old (`LANDING_POLL`, 60 s). Needs your token once Nogon has users |
 | **Garden** | Niwa `GET /feed.xml`: published notes tended in the last 30 days |
 
-- A Today section is left out when its app is missing, down or refuses. Nothing on the launcher is an error.
-- `GET /api/today` is the same data as JSON.
+**When a list isn't there (0.11.2).** Home says why, in one quiet line where the list would be. It isn't an alert.
+
+| The app | Home shows |
+|---|---|
+| isn't set up | nothing: its section is left out |
+| has nothing to show | what it always did ("Nothing in progress."; no Saved & Read, no Garden) |
+| is down | "Konbini is down, so no cards or due dates." |
+| is starting | "Kura is starting, so no notes yet." |
+| is up, but refuses or fails to answer | "Konbini is up but didn't share its cards." |
+
+- Working On speaks for Due Soon too, so Konbini says it once.
+- A tile whose app is down says "Down" next to its dot.
+- The line never carries a token, an address or the error's own text.
+- **The pill says one thing,** the first of these that is true: the last check is too old ("Last check 14:34"), something is down or failing ("1 needs a look", red), an app is up but didn't share its lists ("3 not answering", yellow), something is behind ("2 behind", yellow), "All up". The status page's headline names the apps.
+- `GET /api/today` is the same data as JSON; `missing` names the apps whose lists aren't there (`down`, `starting` or `silent`).
 
 ## The status page (`/status`)
 
@@ -83,7 +96,7 @@ It goes only to Kura, Konbini and Niwa at their configured https address, and ne
 
 - The open reads (Kura's and Niwa's `/api/status`, every `/api/changelog`) are sent without it.
 - Konbini's `/api/health` is asked again without it when refused.
-- Without the token, or when refused, the WIP and vault counts and Today's room sections are left out quietly. Kura's open `vault_count` still shows.
+- Without the token, or when refused, the WIP and vault counts are left out quietly, and Today's sections say the app didn't share them. Kura's open `vault_count` still shows.
 
 **Other tokens.** None by default.
 - `LANDING_TOKEN_FILE` goes to Kura, Niwa and Konbini over https only. Use a room token from [nogon-login](nogon-login.md) (`mht_…`, [identity.md](../identity.md#room-tokens)) for your reads, and Nogon's token then goes to Nogon only. Or, for rooms with an identity file, that file's token.

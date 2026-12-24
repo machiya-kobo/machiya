@@ -8,11 +8,14 @@
   search; the owner's token when Nogon has users).
 - Garden: Niwa's most recently tended published notes (GET /feed.xml), the last 30 days.
 
-Every section is optional: an app that is missing, down or refuses leaves its section out (None), never an error.
+Every section is optional: an app that isn't set up leaves its section out (None). One that is set up but down, or that
+refuses or fails to answer, is None too and named in "missing" (0.11.2), so the page can say why; never with the error's
+own words.
 Only GETs; the same timeouts and size limit as the probes. These reads are the owner's (the rooms run AUTH=nogon), so
 they carry the owner's token (probes.owner_headers: only to the room's configured address, never across a redirect).
 """
 import datetime
+import sys
 import xml.etree.ElementTree as ET
 from email.utils import parsedate_to_datetime
 
@@ -33,7 +36,9 @@ def day(value):
 def konbini(base, link, today, timeout, headers):
     """(working, due, wip count) from Konbini's /api/cards."""
     d = probes.fetch_json(probes.owner_url(base, "/api/cards"), headers, timeout)
-    cards = [c for c in d.get("cards") or [] if isinstance(c, dict) and c.get("slug")]
+    if "cards" not in d:
+        raise probes.FetchError("no cards in the answer")
+    cards = [c for c in d["cards"] or [] if isinstance(c, dict) and c.get("slug")]
 
     def card(c, **extra):
         return dict({"title": probes.text(c.get("title"), 200) or c["slug"], "url": "%s/p/%s" % (link, probes.quote(str(c["slug"]))),
@@ -55,8 +60,10 @@ def konbini(base, link, today, timeout, headers):
 
 def kura(base, timeout, headers):
     d = probes.fetch_json(probes.owner_url(base, "/api/recent?limit=%d" % NOTES), headers, timeout)
+    if "results" not in d:
+        raise probes.FetchError("no notes in the answer")
     out = []
-    for n in (d.get("results") or [])[:NOTES]:
+    for n in (d["results"] or [])[:NOTES]:
         if isinstance(n, dict) and n.get("url"):
             out.append({"title": probes.text(n.get("title"), 200) or probes.text(n.get("path"), 200),
                         "url": probes.text(n.get("url"), 2000), "folder": probes.text(n.get("folder"), 120),
@@ -89,36 +96,40 @@ def niwa(base, now, timeout, headers):
 
 
 def gather(config, apps, now, today=None):
-    """{"working", "due", "notes", "pages", "garden", "wip"}: each a list, or None when its app can't say."""
+    """{"working", "due", "notes", "pages", "garden", "wip"}: each a list, or None when its app can't say; and "missing":
+    {app: "down" | "starting" | "silent"} for the apps that are set up and didn't give theirs ("silent": it answers, but
+    refused this or failed at it)."""
     today = today or datetime.datetime.fromtimestamp(now, config.tz or datetime.timezone.utc).date()   # LANDING_TZ's day
     out = {"working": None, "due": None, "notes": None, "pages": None, "garden": None, "wip": None}
+    missing = out["missing"] = {}
 
-    def target(key):
-        a = apps.get(key) or {}
-        t = config.targets.get(key, "")
-        return t.rstrip("/") if t and a.get("state") not in ("absent", "down") else ""
+    def ask(key, read):
+        """read(address, headers), or None with the reason in `missing`. Whatever an app sends, the others' lists stand."""
+        state, t = (apps.get(key) or {}).get("state", "absent"), config.targets.get(key, "").rstrip("/")
+        if not t or state == "absent":
+            return None
+        if state == "down":
+            missing[key] = "down"
+            return None
+        try:
+            return read(t, probes.owner_headers(key, t, config.token, config.nogon_token))
+        except probes.FetchError:
+            pass
+        except Exception as e:                               # an answer of another shape
+            sys.stderr.write("machiya-landing: today: %s: %s\n" % (key, type(e).__name__))
+        missing[key] = "starting" if state == "starting" else "silent"
+        return None
 
-    t = target("konbini")
-    if t:
-        try:
-            link = (config.links.get("konbini") or t).rstrip("/")
-            out["working"], out["due"], out["wip"] = konbini(t, link, today, config.timeout,
-                                                             probes.owner_headers("konbini", t, config.token, config.nogon_token))
-        except probes.FetchError:
-            pass
-    t = target("kura")
-    if t:
-        try:
-            out["notes"] = kura(t, config.timeout, probes.owner_headers("kura", t, config.token, config.nogon_token))
-        except probes.FetchError:
-            pass
-    t = target("niwa")
-    if t:
-        try:
-            out["garden"] = niwa(t, now, config.timeout, probes.owner_headers("niwa", t, config.token, config.nogon_token)) or None
-        except probes.FetchError:
-            pass
+    out["working"], out["due"], out["wip"] = ask("konbini", lambda t, headers: konbini(
+        t, (config.links.get("konbini") or t).rstrip("/"), today, config.timeout, headers)) or (None, None, None)
+    out["notes"] = ask("kura", lambda t, headers: kura(t, config.timeout, headers))
+    out["garden"] = ask("niwa", lambda t, headers: niwa(t, now, config.timeout, headers)) or None
     h = apps.get("nogon") or {}
-    if h.get("state") == "up" and (h.get("data") or {}).get("pages"):
-        out["pages"] = h["data"]["pages"][:PAGES]
+    if h.get("state") == "down":
+        missing["nogon"] = "down"
+    elif h.get("state", "absent") != "absent":
+        data = h.get("data") or {}
+        out["pages"] = (data.get("pages") or [])[:PAGES] or None
+        if not data.get("pages_read"):
+            missing["nogon"] = "silent"
     return out

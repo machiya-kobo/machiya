@@ -422,7 +422,7 @@ def nogon(base, now, timeout, headers, token=None):
         h["X-Access-Token"] = value
     version = nogon_version(base, now, timeout, {"X-Access-Token": value} if value else {})
     docs = newest = None
-    pages = []
+    pages, pages_read = [], False             # pages_read: Nogon gave its newest pages, even if there are none
     note = ""
     try:
         docs = num(fetch_json(base + "/api/stats", h, timeout).get("doc_count"))
@@ -430,7 +430,7 @@ def nogon(base, now, timeout, headers, token=None):
         found = [d for d in (s.get("documents") or []) if isinstance(d, dict)]
         if found:
             newest = num(found[0].get("updated")) or num(found[0].get("added"))
-        pages = [p for p in (page_entry(d) for d in found) if p][:8]
+        pages, pages_read = [p for p in (page_entry(d) for d in found) if p][:8], True
     except FetchError as e:
         if str(e) in ("HTTP 401", "HTTP 403"):          # users on: the count needs the owner's token
             note = "page count: the token was refused" if value else "page count needs LANDING_NOGON_TOKEN_FILE"
@@ -442,7 +442,7 @@ def nogon(base, now, timeout, headers, token=None):
             pass
     return result("up", version, "", [plural(int(docs), "page") if docs is not None else note,
                                       plural(int(repos), "repo") if repos else ""], "",
-                  {"docs": docs, "newest": newest, "pages": pages, "repos": repos})
+                  {"docs": docs, "newest": newest, "pages": pages, "pages_read": pages_read, "repos": repos})
 
 
 def extra_status(url, timeout, token=""):
@@ -787,16 +787,24 @@ ROW_APP = {"pull": "kura", "mirror": "vault-mirror", "board": "konbini", "garden
            "feeds": "feed-import", "code": "code-import"}
 
 
-def overall(apps, rows):
-    """The page's one-line summary: {state, text}."""
+def overall(apps, rows, missing=None):
+    """The page's one-line summary: {state, count, text}. missing: Today's, the apps whose lists aren't there; the ones
+    that answer but didn't share theirs count here ("silent" is then their number, 0.11.2), after anything broken."""
     bad = [NAMES.get(k, k) for k, a in apps.items() if a.get("state") in BAD]
     bad += [r["label"] for r in rows if r["state"] == "error" and NAMES.get(ROW_APP.get(r["key"])) not in bad]
     behind = [NAMES.get(k, k) for k, a in apps.items() if a.get("state") in ("behind", "starting")]
     behind += [r["label"] for r in rows if r["state"] == "behind"]
+    silent = [NAMES[k] for k in NAMES if (missing or {}).get(k) == "silent" and NAMES[k] not in bad]
+    unshared = "%d didn't share %s: %s" % (len(silent), "its list" if len(silent) == 1 else "their lists", ", ".join(silent))
     present = [k for k, a in apps.items() if a.get("state") != "absent"]
     if bad:
         return {"state": "error", "count": len(bad),
-                "text": "%s need%s a look: %s" % (len(bad), "s" if len(bad) == 1 else "", ", ".join(bad))}
+                "text": "%s need%s a look: %s%s" % (len(bad), "s" if len(bad) == 1 else "", ", ".join(bad),
+                                                    "; " + unshared if silent else "")}
+    if silent:
+        return {"state": "behind", "count": len(silent), "silent": len(silent),
+                "text": "%s; %d %s behind: %s" % (unshared, len(behind), "is" if len(behind) == 1 else "are", ", ".join(behind))
+                if behind else "Everything is up, but " + unshared}
     if behind:
         return {"state": "behind", "count": len(behind), "text": "Everything answers; %s %s behind: %s" % (
             len(behind), "is" if len(behind) == 1 else "are", ", ".join(behind))}

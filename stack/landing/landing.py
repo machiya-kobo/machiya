@@ -218,7 +218,7 @@ class Landing:
             sys.stderr.write("machiya-landing: today: %s\n" % type(e).__name__)
             today = {}
         extras = {k: probes.extra_status(u, c.timeout, c.extra_status_token) for k, u in c.extra_status.items()}  # their tiles
-        snap = {"checked": now, "version": VERSION, "apps": found, "sync": rows, "overall": probes.overall(found, rows),
+        snap = {"checked": now, "version": VERSION, "apps": found, "sync": rows, "overall": probes.overall(found, rows, today.get("missing")),
                 "today": today, "extras": extras,
                 "old_after": max(render.OLD_AFTER, 3 * c.poll)}        # seconds: then this answer no longer speaks for now
         self.history.observe(found, now)

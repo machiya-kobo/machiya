@@ -348,6 +348,8 @@ def pill(ov, old=""):
         word = "All up"
     elif not n:
         word = "Status"
+    elif ov.get("silent"):                                 # up, but their lists aren't here (0.11.2)
+        word = "%d not answering" % n
     elif st == "error":
         word = "1 needs a look" if n == 1 else "%d need a look" % n
     else:
@@ -369,8 +371,9 @@ def search_pill(action):
 
 
 def mini(key, name, a, count, href):
-    """A room on the launcher: its icon, name and one count; a dot only when it isn't up (calm)."""
+    """A room on the launcher: its icon, name and one count; a dot only when it isn't up (calm), and the word when it's down."""
     flag = dot(a["state"]) if a["state"] not in ("up",) else ""
+    count = WORD["down"] if a["state"] == "down" else count
     return ('<a class="mini" data-app="%s" data-state="%s" href="%s/">%s<span class="mname">%s</span>'
             '<span class="mcount">%s%s</span></a>' % (e(key), e(a["state"]), e(href), mark(key), e(name), flag, e(count)))
 
@@ -383,7 +386,7 @@ def extra_mini(x, a=None):
         return ('<a class="mini" data-app="%s" data-extra-room="%s" href="%s">%s<span class="mname">%s</span>'
                 '<span class="mcount">%s</span></a>' % (e(x.key), e(x.key), e(x.url), house.extra_mark(x), e(x.name), e(x.what)))
     flag = dot(a["state"]) if a["state"] != "up" else ""
-    count = (a.get("facts") or [""])[0] or x.what
+    count = WORD["down"] if a["state"] == "down" else (a.get("facts") or [""])[0] or x.what
     return ('<a class="mini" data-app="%s" data-extra-room="%s" data-state="%s" href="%s">%s<span class="mname">%s</span>'
             '<span class="mcount">%s%s</span></a>' % (e(x.key), e(x.key), e(a["state"]), e(x.url), house.extra_mark(x),
                                                       e(x.name), flag, e(count)))
@@ -410,6 +413,20 @@ def due_word(days):
     if days == 1:
         return ("due tomorrow", "soon")
     return ("in %d days" % days, "soon" if days <= 3 else "")
+
+
+LISTS = {"konbini": ("its cards", "no cards or due dates"), "kura": ("its notes", "no notes"),
+         "niwa": ("the garden", "no garden"), "nogon": ("its pages", "no pages")}
+
+
+def why(key, how, state):
+    """The one line in a section's place when its app is set up but didn't give its list (0.11.2). how: Today's "missing"."""
+    name, (what, none) = probes.NAMES[key], LISTS[key]
+    if how == "down":
+        return "%s is down, so %s." % (name, none)
+    if how == "starting":
+        return "%s is starting, so %s yet." % (name, none)
+    return "%s %sdidn't share %s." % (name, "" if state == "error" else "is up but ", what)
 
 
 def home_html(snap, links, targets, search, now, tz=None, shown=None):
@@ -443,13 +460,20 @@ def home_html(snap, links, targets, search, now, tz=None, shown=None):
              + room_tiles("engines"))
     if tiles:
         out.append('<nav class="minis" data-n="%d" aria-label="Rooms">%s</nav>' % (len(tiles), "".join(tiles)))
-    secs = []
+    secs, missing = [], t.get("missing") or {}
+
+    def instead(key, title, more):
+        """The section's place kept, with why it's empty; "" when its app isn't set up or has nothing to show."""
+        return section(title, [], more, why(key, missing[key], apps[key]["state"])) if key in missing else ""
+
     kb, ku, ni, ng = link("konbini"), link("kura"), link("niwa"), link("nogon")   # 0.7.7: Saved & Read opens Nogon, where its pages live
     if t.get("working") is not None:
         secs.append(section("Working On", ['<li><a href="%s">%s</a>%s%s</li>' % (
             e(c["url"]), e(c["title"]), ('<small>%s</small>' % e(c["area"])) if c.get("area") else "",
             ('<p class="next">%s</p>' % e(c["next"])) if c.get("next") else "") for c in t["working"]],
             (kb + "/now", "Now") if kb else ("", ""), "Nothing in progress."))
+    else:                                                           # says it for Due Soon too
+        secs.append(instead("konbini", "Working On", (kb + "/now", "Now") if kb else ("", "")))
     if t.get("due") is not None:
         rows = []
         for c in t["due"]:
@@ -461,17 +485,23 @@ def home_html(snap, links, targets, search, now, tz=None, shown=None):
         secs.append(section("Notes Changed", ['<li><a href="%s">%s</a><small>%s</small>%s</li>' % (
             e(n["url"]), e(n["title"]), e(n.get("folder") or ""), when(n.get("at"), now, tz)) for n in t["notes"]],
             (ku + "/", "Kura") if ku else ("", ""), "No notes yet."))
+    else:
+        secs.append(instead("kura", "Notes Changed", (ku + "/", "Kura") if ku else ("", "")))
     if t.get("pages"):
         secs.append(section("Saved & Read", ['<li><a href="%s" rel="noopener noreferrer">%s</a><small>%s</small>%s%s</li>' % (
             e(p["url"]), e(p["title"]), e(p.get("domain") or ""),
             ('<span class="chip read%s">%s</span>' % (" starred" if p.get("starred") else "",
                                                      e(READ_WORD[bool(p.get("starred"))] % p["reader"]))) if p.get("reader") else "",
             when(p.get("at"), now, tz)) for p in t["pages"]], (ng + "/", "Nogon") if ng else ("", "")))
+    else:
+        secs.append(instead("nogon", "Saved & Read", (ng + "/", "Nogon") if ng else ("", "")))
     if t.get("garden"):
         secs.append(section("Garden", ['<li><a href="%s">%s</a>%s</li>' % (
             e(g["url"]), e(g["title"]), ('<small>tended %s</small>' % e(ago(g["at"], now))) if g.get("at") else "")
             for g in t["garden"]], (ni + "/", "Niwa") if ni else ("", "")))
-    if secs:
+    else:
+        secs.append(instead("niwa", "Garden", (ni + "/", "Niwa") if ni else ("", "")))
+    if any(secs):
         out.append('<h2 class="sechead today-head">Today</h2><div class="today">%s</div>' % "".join(secs))
     elif not tiles:
         out.append('<div class="empty"><h2>Nothing Here Yet</h2><p>No rooms to show.</p></div>')
