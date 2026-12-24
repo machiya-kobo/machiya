@@ -46,7 +46,7 @@ Where each app's state comes from:
 - **Shiori:** none of its extras makes Shiori down. Its version shows only on its card. A rebuild of the same version is still a deploy ("0.1.0 (build a → b)"), and what changed comes from `/_shiori/CHANGELOG.md`.
 - **Nogon's "N repos"** is the total of `metadata.source:code metadata.code_kind:repo`, code-import's repo cards. Hidden when 0. Needs `LANDING_NOGON_TOKEN_FILE` once Nogon has users.
 
-**How old the page's own answer is (0.11.1).** The page never says "All up" or "checked just now" without a recent check behind it. When it can't reach the server, or the last round of checks is older than five minutes (three rounds, if `LANDING_POLL` makes them longer), the pill, the status page's headline and the footer turn yellow and give the time of the last good check. The server says so in the HTML, and `landing.js` says so in a page that stays open.
+**How old the page's own answer is (0.11.1).** The page never says "All up" or "checked just now" without a recent check behind it. When it can't reach the server, or the last round of checks is older than five minutes (three rounds, if `LANDING_POLL` makes them longer), the pill, the status page's headline and the footer turn yellow and give the time of the last good check. The server says so in the HTML, and `landing.js` says so in a page that stays open. Around a device's sleep (0.11.2), only the newest request counts, and an answer sets the time only when it came back at once.
 
 **Freshness.** A green dot is fine. A yellow dot is *behind* and stays calm. Only *error* and *down* get red text and a red edge.
 

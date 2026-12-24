@@ -87,7 +87,9 @@ except ImportError:
 
 
 @unittest.skipUnless(sync_playwright, "no Playwright for Python")
-class InTheBrowser(Clocked):
+class Browser(Clocked):
+    engine = "chromium"
+
     def setUp(self):
         super().setUp()
         self.srv = ThreadingHTTPServer(("127.0.0.1", 0), landing.make_handler(self.landing_))
@@ -98,7 +100,7 @@ class InTheBrowser(Clocked):
         pw = sync_playwright().start()
         self.addCleanup(pw.stop)
         try:
-            self.browser = pw.chromium.launch()
+            self.browser = getattr(pw, self.engine).launch()
         except Exception as e:
             self.skipTest(str(e).splitlines()[0][:120])
         self.addCleanup(self.browser.close)
@@ -131,6 +133,8 @@ class InTheBrowser(Clocked):
     def gone(self):
         self.page.context.route("**/*", lambda r: r.abort())
 
+
+class InTheBrowser(Browser):
     def test_the_server_is_gone_and_comes_back(self):
         self.open()
         self.assertEqual(self.said()[0], "All up")
@@ -203,6 +207,102 @@ class InTheBrowser(Clocked):
         self.assertEqual(self.page.locator(".overview .overall").inner_text(), "Not checked since 14:34")
         self.assertIn("10 min ago", self.page.locator(".overview .checked").inner_text())
         self.assertIn("last checked 10 min ago, at 14:34", self.page.locator("footer .status").inner_text())
+
+
+class AroundSleep(Browser):
+    """0.11.2: what a request or an answer that spans the device's sleep may say, and a device clock that is far off."""
+
+    def held(self, only=1):
+        """Keep the page's next request(s) waiting; the list fills as they arrive."""
+        held = []
+
+        def route(r):
+            if len(held) < only:
+                held.append(r)
+            else:
+                r.continue_()
+        self.page.context.route("**/*", route)
+        return held
+
+    def until(self, true):
+        end = time.monotonic() + 6
+        while not true():
+            self.assertLess(time.monotonic(), end, self.said())
+            self.page.wait_for_timeout(30)
+
+    def sleep(self, hours):
+        """The device sleeps: its clock jumps, no timer runs. The server goes on checking."""
+        self.clock[0] += hours * 3600
+        self.landing_.poll()
+        self.page.clock.set_system_time(self.clock[0])
+
+    def test_an_old_request_that_fails_late_changes_nothing(self):
+        """0.11.2: one still open when the device sleeps, failing after a newer one worked."""
+        self.open()
+        held = self.held()
+        self.later(60)
+        self.until(lambda: held)
+        self.sleep(3)
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.wait("All up")
+        self.wait("checked just now")
+        held[0].abort()
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.said()[0], "All up")
+        self.assertIsNone(self.page.evaluate("document.body.dataset.offline ?? null"))
+
+    def test_an_old_answer_that_comes_late_changes_nothing(self):
+        """0.11.2: the older request's page must not replace the newer one's."""
+        self.open()
+        held = self.held()
+        self.later(60)
+        self.until(lambda: held)
+        old = held[0].fetch()
+        self.sleep(3)
+        self.page.evaluate("document.dispatchEvent(new Event('visibilitychange'))")
+        self.wait("checked just now")
+        now = self.page.evaluate("document.querySelector('main').dataset.now")
+        held[0].fulfill(response=old)
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.page.evaluate("document.querySelector('main').dataset.now"), now)
+        self.assertEqual(self.said()[0], "All up")
+
+    def test_an_answer_read_after_the_sleep_is_as_old_as_it_is(self):
+        """0.11.2: received before the device slept, read after it: hours old, not "just now"."""
+        self.open()
+        self.later(60)
+        self.wait("All up")
+        self.page.evaluate("""() => { const text = Response.prototype.text; window.reading = 0;
+            Response.prototype.text = async function () { const t = await text.call(this); window.reading++;
+              await new Promise((go) => { window.wake = go; }); return t; }; }""")
+        self.later(60)
+        self.until(lambda: self.page.evaluate("window.reading"))
+        self.clock[0] += 3 * 3600 + 300
+        self.page.clock.set_system_time(self.clock[0])
+        self.page.evaluate("window.wake()")
+        self.page.wait_for_timeout(300)
+        self.assertEqual(self.said()[0], "Last check 14:36")
+        self.assertIn("last checked 3 h ago, at 14:36", self.said()[1])
+
+    def test_a_device_clock_far_behind_never_says_a_moment_ago(self):
+        """0.11.2: the server's checks have stopped, and the device's clock is hours behind: the first minute, before the
+        answer is in, doesn't turn the page's own true words into "checked just now"."""
+        self.clock[0] += 3 * 3600
+        self.open(skew=-5 * 3600)
+        self.assertIn("last checked 3 h ago", self.said()[1])
+        held = self.held()
+        self.later(60, poll=False)
+        self.until(lambda: held)
+        self.assertIn("last checked 3 h ago", self.said()[1])
+        self.assertIn("Last check", self.said()[0])
+
+
+class InWebKit(InTheBrowser):
+    engine = "webkit"
+
+
+class AroundSleepWebKit(AroundSleep):
+    engine = "webkit"
 
 
 if __name__ == "__main__":

@@ -3,9 +3,13 @@
 // search being typed, only the status pill and the footer (the whole swap would wipe the text).
 // A failed fetch keeps what is shown and marks it, and so does an answer that has grown old (<main>'s data-old, seconds):
 // the pill, the status page's headline and the footer then say when the last good check was, as render.py's do.
+// Around a sleep, only the newest request counts, and an answer's time only when it came back at once.
 const EVERY = 60_000, GIVE_UP = 20_000;
-let last = Date.now();
-let skew = 0;                                                      // this device's clock against the server's, in ms
+let last = Date.now(), newest = 0;
+// This device's clock against the server's, in ms. Until an answer says, this page's own time does, but only for a clock
+// that is behind: no page comes from the future, while one from the past may just be the browser's old copy.
+const made = Number(document.querySelector("main.landing")?.dataset.now) * 1000;
+let skew = made ? Math.min(0, Date.now() - made) : 0;
 
 const typing = () => {
   const field = document.querySelector("form.launch input[type=search]");
@@ -48,14 +52,17 @@ function showAge() {
 }
 
 async function refresh() {
-  last = Date.now();
+  const asked = last = Date.now(), mine = ++newest;
   try {
     const r = await fetch(location.pathname, { credentials: "same-origin", headers: { Accept: "text/html" }, cache: "no-store",
                                                signal: AbortSignal.timeout(GIVE_UP) });
     if (!r.ok) throw new Error(String(r.status));
-    const doc = new DOMParser().parseFromString(await r.text(), "text/html"), fresh = mainOf(doc), shown = mainOf(document);
+    const text = await r.text(), took = Date.now() - asked;
+    if (mine !== newest) return;                                   // a newer one was sent since: this one is old news
+    const doc = new DOMParser().parseFromString(text, "text/html"), fresh = mainOf(doc), shown = mainOf(document);
     if (!fresh || !shown) throw new Error("not this page");        // a sign-in or a network's own page
-    if (Number(fresh.dataset.now)) skew = Date.now() - Number(fresh.dataset.now) * 1000;
+    // longer than a request may take: the device slept, or its clock was set, in between. The skew known so far stands.
+    if (Number(fresh.dataset.now) && took >= 0 && took <= GIVE_UP) skew = Date.now() - Number(fresh.dataset.now) * 1000;
     const swap = (now, next) => { if (now && next) now.replaceWith(next); };
     if (typing()) {
       swap(shown.querySelector(".pill"), fresh.querySelector(".pill"));
@@ -65,6 +72,7 @@ async function refresh() {
     bindSearch();
     document.body.removeAttribute("data-offline");
   } catch {
+    if (mine !== newest) return;
     document.body.dataset.offline = new Date().toISOString();
   }
   showAge();
