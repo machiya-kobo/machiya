@@ -12,11 +12,14 @@
 // The -v1 caches survive deploys; only old static-*/pages-<hash> caches are deleted.
 //
 // Rules: a new worker waits for the page's "New Version · Reload" toast, or a refresh of the page (SKIP_WAITING); only ok, same-origin, not
-// redirected, not `Cache-Control: no-store` responses are stored (a no-store answer also drops any stored copy);
+// redirected, not `Cache-Control: no-store` responses are stored (a no-store answer, a 404 or a 410 also drops any stored copy);
 // a navigation waits at most `timeout` ms for the network, then shows the stored copy (marked data-offline for the
-// offline banner) or /offline.
+// offline banner). With no stored copy it waits on, and /offline shows only when the network fails.
 // Pins: a note page carrying <meta name="machiya-offline" content="pin"> is kept for good; with `pins` (a URL that
 // answers {"urls": [...]}) the worker also fetches every pinned note, at most hourly, so it's there before it's read.
+// Ahead: `ahead` (a list of paths) names pages fetched before they are opened, on activation and then with a navigation once
+// the copy is an hour old. They live in pages-v1, under the same rules: a sign-in's answer is never stored, and
+// CLEAR_OFFLINE (a sign-out) drops them. Don't precache such a page: a 401 would keep the worker from installing.
 // Messages: SKIP_WAITING; CLEAR_OFFLINE (drop notes, pages, assets); OFFLINE_STATS -> {notes, pinned, pages, assets}.
 
 function machiyaSW(cfg) {
@@ -35,6 +38,7 @@ function machiyaSW(cfg) {
   const PIN_META = /<meta\s+name="machiya-offline"\s+content="pin"/i;
   const OFFLINE = cfg.offline || "/offline";
   let pinsSynced = 0;
+  let fetchingAhead = false, cleared = 0;
 
   const hit = (list, path) => list.some((r) => r.test(path));
 
@@ -48,7 +52,8 @@ function machiyaSW(cfg) {
       .then((keys) => Promise.all(keys
         .filter((k) => !OURS.includes(k) && /^(static|pages)-/.test(k))   // our old versions only; -v1 caches stay
         .map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()));
+      .then(() => self.clients.claim())
+      .then(() => { fetchAhead(); }));          // not waited for: a page's requests queue until the worker is active
   });
 
   self.addEventListener("message", (e) => {
@@ -56,6 +61,7 @@ function machiyaSW(cfg) {
     const reply = (msg) => { if (e.ports && e.ports[0]) e.ports[0].postMessage(msg); };
     if (type === "SKIP_WAITING") self.skipWaiting();
     else if (type === "CLEAR_OFFLINE") {
+      cleared++;
       e.waitUntil(Promise.all([NOTES, PAGES, ASSETS].map((n) => caches.delete(n))).then(() => reply({ cleared: true })));
     } else if (type === "OFFLINE_STATS") {
       e.waitUntil(stats().then(reply));
@@ -70,6 +76,7 @@ function machiyaSW(cfg) {
       !/no-store/i.test(res.headers.get("Cache-Control") || "");
   }
   const noStore = (res) => /no-store/i.test((res && res.headers.get("Cache-Control")) || "");
+  const gone = (res) => !!res && (res.status === 404 || res.status === 410);
   const pinned = (res) => !!res && res.headers.get("X-Machiya-Pinned") === "1";
 
   async function stamped(res, pin) {
@@ -96,7 +103,7 @@ function machiyaSW(cfg) {
   async function store(name, req, res) {
     const cache = await caches.open(name);
     if (!storable(res)) {
-      if (noStore(res)) await cache.delete(req);         // e.g. a note moved under Archive/: forget any copy
+      if (noStore(res) || gone(res)) await cache.delete(req);   // moved under Archive/, deleted or unpublished: forget any copy
       return;
     }
     let pin = false;
@@ -105,8 +112,8 @@ function machiyaSW(cfg) {
     await trim(name);
   }
 
-  async function fromCache(req, navigate, failed) {
-    // `failed`: the server's own error (502 from tailscale serve while the app is down), used when nothing is stored
+  async function fromCache(req, navigate) {
+    // the stored copy, or undefined
     for (const name of [NOTES, PAGES]) {
       const cache = await caches.open(name);
       const got = await cache.match(req);
@@ -117,8 +124,6 @@ function machiyaSW(cfg) {
       const html = (await got.text()).replace("<body ", '<body data-offline="' + at + '" ');
       return new Response(html, { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" } });
     }
-    if (failed) return failed;
-    return offlinePage();
   }
 
   async function offlinePage() {
@@ -140,10 +145,13 @@ function machiyaSW(cfg) {
       return res;
     });
     e.waitUntil(net.catch(() => {}));
-    const res = await withinTimeout(net);
-    if (!res) return name ? fromCache(req, true) : offlinePage();
-    if (res.status >= 500) return name ? fromCache(req, true, res) : res;
-    return res;
+    let res = await withinTimeout(net);
+    if (res && res.status < 500) return res;
+    const stored = name && await fromCache(req, true);
+    if (stored) return stored;
+    // nothing stored: a slow answer (a phone's VPN waking up) is still worth waiting for; /offline only once the network failed
+    if (!res) res = await net.catch(() => null);
+    return res || offlinePage();                          // the server's own error (502 while the app is down) as it is
   }
 
   async function cacheFirst(req) {
@@ -185,9 +193,26 @@ function machiyaSW(cfg) {
       try {
         const res = await fetch(u, { credentials: "same-origin" });
         if (storable(res)) await cache.put(u, await stamped(res, true));
-        else if (noStore(res)) await cache.delete(u);
+        else if (noStore(res) || gone(res)) await cache.delete(u);
       } catch (err) { /* offline: next time */ }
     }
+  }
+
+  async function fetchAhead() {
+    // the room's `ahead` pages: fetched into pages-v1 when missing or an hour old
+    if (!cfg.ahead || fetchingAhead) return;
+    fetchingAhead = true;
+    const before = cleared;
+    try {
+      const cache = await caches.open(PAGES);
+      for (const path of cfg.ahead) {
+        const got = await cache.match(path);
+        if (got && Date.now() - Date.parse(got.headers.get("X-Cached-At")) < 3600 * 1000) continue;
+        const res = await fetch(path, { credentials: "same-origin", headers: { Accept: "text/html" } }).catch(() => null);
+        if (cleared !== before) return;                   // signed out meanwhile: don't put a copy back
+        if (res) await store(PAGES, path, res);
+      }
+    } catch (err) { /* next time */ } finally { fetchingAhead = false; }
   }
 
   async function stats() {
@@ -214,6 +239,7 @@ function machiyaSW(cfg) {
     const navigate = req.mode === "navigate" || (req.headers.get("accept") || "").includes("text/html");
     if (!navigate) return;
     if (cfg.pins) e.waitUntil(syncPins());
+    if (cfg.ahead) e.waitUntil(fetchAhead());
     if (hit(NETWORK, p)) { e.respondWith(networkFirst(e, null)); return; }
     e.respondWith(networkFirst(e, hit(NOTE, p) ? NOTES : PAGES));
   });

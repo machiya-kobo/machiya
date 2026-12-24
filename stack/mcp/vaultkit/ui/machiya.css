@@ -482,6 +482,12 @@ header.top {
 .iconbtn:hover { background: var(--hl); color: var(--fg); text-decoration: none; }
 .iconbtn svg, .rooms svg, .tabbar svg { width: 18px; height: 18px; }
 
+/* the installed app's Back: a <button class="back"> that each room's script puts first in .topbar on an inner page. A quiet
+   arrow in every room (v0.44.3; each room had its own rule, or none); .topbar > outweighs a room's rule for all buttons */
+.topbar > .back { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-left: -8px;
+  border: 0; border-radius: var(--r-m); background: transparent; color: var(--fg); font-size: 26px; line-height: 1; padding: 0 0 3px;
+  cursor: pointer; }
+
 /* the Rooms switcher: <details class="rooms"> (works without JavaScript) */
 .rooms { position: relative; }
 .rooms > summary { list-style: none; cursor: pointer; display: inline-grid; place-items: center; width: 32px; height: 32px;
@@ -915,6 +921,21 @@ html.pull-settle .pull { transition: transform .2s cubic-bezier(.25, .8, .3, 1),
   border: 0; border-radius: 8px; background: none; color: var(--menu-fg, var(--fg)); font: 500 var(--fs-s) var(--font);
   text-align: left; cursor: pointer; }
 .rooms .menu form.signout button:hover { background: var(--hl); }
+
+/* ---- room for a finger (v0.44.3): phones, and any touch screen (a phone on its side is wider than 760px) ---------- */
+@media (max-width: 760px), (pointer: coarse) {
+  /* iOS zooms into fields under 16px */
+  .settings select, .settings input[type="text"], .settings input[type="url"] { font-size: 16px; }
+  /* the header's tabs, on a phone on its side: 27px to look at, 44 to tap */
+  .nav a { position: relative; }
+  .nav a::after { content: ""; position: absolute; inset: -9px 0; }
+  .rooms .menu a, .rooms .menu b, .tabsheet .menu a, .tabsheet .menu b { min-height: 44px; }
+  .rooms .menu form.signout button { min-height: 44px; }
+  .rooms .menu hr:has(+ form.signout) { margin-block: 14px; }   /* Settings is right above: not hit by mistake */
+  /* a menu taller than the screen scrolls: under the header's button, or over the tab bar (which wins, it comes last) */
+  .rooms .menu, .tabsheet .menu { max-height: calc(100dvh - 76px - var(--sat) - var(--sab)); overflow-y: auto; overscroll-behavior: contain; }
+  .tabbar > details > .menu { max-height: calc(100dvh - 116px - var(--sat) - var(--sab)); }
+}
 
 /* ---- the Settings sheet (v0.32, owner 2026-10-14; machiya.js 10.): Settings over the page, ✕ Cancel at the left, the
    title, ✓ Save at the right, as Shiori's apps and annai do. Centred on wider screens; the whole screen on phones. -------- */
