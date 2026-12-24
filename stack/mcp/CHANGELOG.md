@@ -6,6 +6,7 @@
 - The same goes for every other text and list entry a tool takes: a long search, path or tag was cut to a different one. `notes_create` and `notes_update` refused before and now name both numbers.
 - A topic of 36 to 40 characters written as `topic/<name>` works in `board_add_backlog`. It was cut and then called unknown.
 - vaultkit 0.44.1 → 0.44.4. The tools don't use what changed.
+- The base image is pinned to its current digest.
 
 ## 0.14.2
 

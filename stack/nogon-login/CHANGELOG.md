@@ -3,6 +3,7 @@
 ## 0.13.1
 
 - vaultkit 0.44.1 → 0.44.4. The sign-in, the sessions and the settings work as before, and the helper's pages look the same.
+- The base image is pinned to its current digest.
 
 ## 0.13.0
 

@@ -1,7 +1,7 @@
 # machiya-mcp (machiya-kobo/machiya stack/mcp): Machiya's MCP server. Stdlib Python for the server itself; the notes write tools
 # also need git, ssh and vaultkit (vendored here at a tag with ../../vendor.sh, like the other consumers: markdown +
 # pyyaml). Build context: this directory. Runs as uid 1000; the audit log and the notes write clone live in /data.
-FROM public.ecr.aws/docker/library/python:3.13-slim@sha256:608ead88b4be5e5f73e861b3fc7cc07076c9565a907051140a252e4d7be36534
+FROM public.ecr.aws/docker/library/python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 RUN apt-get update && apt-get install -y --no-install-recommends git openssh-client ca-certificates tzdata \
  && rm -rf /var/lib/apt/lists/* \
  && pip install --no-cache-dir "markdown>=3.11" pyyaml==6.0.3 \
