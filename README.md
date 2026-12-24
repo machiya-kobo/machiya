@@ -2,7 +2,7 @@
 
 <img src="icons/png/machiya-128.png" alt="Machiya: a townhouse front with a three-panel noren" width="96" height="96" align="right">
 
-Machiya (町家, townhouse) is a set of small self-hosted apps for finding what you've read: your pages ([Nogon](https://nogon.eu/), formerly Hister), the web ([SearXNG](https://github.com/searxng/searxng)), your notes ([Obsidian](https://obsidian.md)) and your code ([Forgejo](https://forgejo.org) or [GitHub](https://github.com)).
+Machiya (町家, townhouse) is a set of small self-hosted apps for finding what you've read: your pages ([Nogon](https://nogon.eu/)), the web ([SearXNG](https://github.com/searxng/searxng)), your notes ([Obsidian](https://obsidian.md)) and your code ([Forgejo](https://forgejo.org) or [GitHub](https://github.com)).
 
 A Kyoto machiya has a shop at the front, a small garden inside and a storehouse at the back, all under one roof.
 
@@ -35,7 +35,7 @@ Every screenshot uses the same invented vault: a paper-lantern workshop and a tr
 | **Niwa** | 庭<br>garden | Grow your digital garden on the Web, Gemini and Gopher. | [machiya-kobo/niwa](https://github.com/machiya-kobo/niwa) |
 | **Konbini** | コンビニ<br>convenience store | Manage your projects on a board made from your notes. | [machiya-kobo/konbini](https://github.com/machiya-kobo/konbini) |
 
-Powered by [Nogon](https://github.com/asciimoo/nogon) (formerly Hister: every page you've read, plus your notes) and [SearXNG](https://github.com/searxng/searxng) (the web). Their reference config is in [config/](config/).
+Powered by [Nogon](https://github.com/asciimoo/nogon) (every page you've read, plus your notes) and [SearXNG](https://github.com/searxng/searxng) (the web). Their reference config is in [config/](config/).
 
 ## Architecture
 
@@ -48,22 +48,22 @@ flowchart LR
     niwa["Niwa<br/>published garden"]
     konbini["Konbini<br/>project board"]
     shiori["Shiori<br/>search app"]
-    hister[("Nogon<br/>pages + notes index")]
+    nogon[("Nogon<br/>pages + notes index")]
     searx[("SearXNG<br/>web")]
 
     vault -- "https, read-only" --> kura
     vault <-- "ssh, garden fields" --> niwa
     vault <-- "ssh, board fields" --> konbini
-    kura -- "push notes (label:vault)" --> hister
-    shiori -- pages --> hister
+    kura -- "push notes (label:vault)" --> nogon
+    shiori -- pages --> nogon
     shiori -- notes --> kura
     shiori -- web --> searx
-    hister -. "web fallback" .-> searx
+    nogon -. "web fallback" .-> searx
 ```
 
 ## Quickstart
 
-### Already have Nogon (or Hister) and SearXNG? Search them together with Shiori
+### Already have Nogon and SearXNG? Search them together with Shiori
 
 [Shiori](https://github.com/machiya-kobo/shiori) needs only those two. Turn on SearXNG's JSON results (`formats: [html, json]` under `search:` in its `settings.yml`), then run:
 
@@ -84,7 +84,8 @@ Open <http://localhost:8080> to search, or <http://localhost:8081> for the web a
 ```bash
 git clone https://github.com/machiya-kobo/machiya.git && cd machiya/compose
 echo "SEARXNG_SECRET=$(openssl rand -hex 32)" >> .env
-mkdir -p data/hister
+echo "NOGON_DATA=./data/nogon" >> .env
+mkdir -p data/nogon
 docker compose -f shiori.yml up -d
 ```
 
@@ -120,7 +121,8 @@ mkdir machiya-stack && cd machiya-stack
 for r in machiya kura niwa konbini; do git clone https://github.com/machiya-kobo/$r.git; done
 cd machiya/compose
 cp .env.example .env
-mkdir -p data/kura data/niwa data/konbini data/hister   # yours, not root's: Docker would create missing ones as root
+echo "NOGON_DATA=./data/nogon" >> .env
+mkdir -p data/kura data/niwa data/konbini data/nogon   # yours, not root's: Docker would create missing ones as root
 ```
 
 **2. Give the apps your vault.** Niwa and Konbini write to it, so the stack keeps a copy they can push to:
@@ -156,7 +158,7 @@ docker compose up -d --build --wait
 | Kura | http://localhost:8083/ |
 | Niwa | http://localhost:8082/ |
 | Konbini | http://localhost:8081/ |
-| Nogon (Hister) | http://localhost:4433/ |
+| Nogon | http://localhost:4433/ |
 | SearXNG | http://localhost:8888/ |
 
 The **Rooms** menu in each app's header moves between them.
