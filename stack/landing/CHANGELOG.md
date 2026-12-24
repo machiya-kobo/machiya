@@ -7,6 +7,7 @@
 - **The links on the status page open.** feed-import and code-import linked to a file on the server, and machiya-mcp has no page to open: all three are plain text. smallweb links to its own page. An address only the server can open is never a link.
 - **Check times are right around sleep.** A request left over from before the device slept no longer marks the page offline, or puts the old page back, after a newer one worked. An answer that arrived before the sleep shows its real age, not "checked just now". A device whose clock is far behind no longer says "checked just now" for a moment when the last check is hours old.
 - `GET /api/today` has `missing`: the apps that didn't give their lists (`down`, `starting` or `silent`).
+- vaultkit 0.44.1 → 0.44.4: Escape in the Rooms menu keeps your place on the keyboard. On a touch screen the menu's rows and the header's tabs have room for a finger, and Settings no longer zooms the page.
 
 ## 0.11.1
 

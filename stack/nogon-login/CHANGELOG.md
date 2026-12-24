@@ -1,5 +1,9 @@
 # Changelog: nogon-login (hister-login until 0.7.3)
 
+## 0.13.1
+
+- vaultkit 0.44.1 → 0.44.4. The sign-in, the sessions and the settings work as before, and the helper's pages look the same.
+
 ## 0.13.0
 
 - **Through a room, only a browser changes settings:** a `PUT /v1/prefs` with a room token, a Nogon token or an app's id is a 403 (`{"error", "reason": "read-only"}`) and changes nothing. Reading works as before. `/machiya/api/prefs`, where Shiori's apps, extensions and scripts keep their settings in step, is unchanged.
