@@ -1,5 +1,13 @@
 # Changelog: machiya-landing
 
+## 0.11.2
+
+- **Home says why a list is missing.** When an app is down, its place stays and says so: "Konbini is down, so no cards or due dates." When an app is up but refuses or fails to answer, it says "Konbini is up but didn't share its cards." The list used to vanish while the pill said "All up". Now the pill turns yellow and counts them ("3 not answering"), and the status page names them. An app that isn't set up is still left out, and one with nothing to show stays quiet.
+- **A tile that is down says "Down"** next to its dot, and screen readers hear it.
+- **The links on the status page open.** feed-import and code-import linked to a file on the server, and machiya-mcp has no page to open: all three are plain text. smallweb links to its own page. An address only the server can open is never a link.
+- **Check times are right around sleep.** A request left over from before the device slept no longer marks the page offline, or puts the old page back, after a newer one worked. An answer that arrived before the sleep shows its real age, not "checked just now". A device whose clock is far behind no longer says "checked just now" for a moment when the last check is hours old.
+- `GET /api/today` has `missing`: the apps that didn't give their lists (`down`, `starting` or `silent`).
+
 ## 0.11.1
 
 - **"All up" only while it's known.** When the page can't reach Machiya, or the last round of checks is more than five minutes old (three rounds, with a longer `LANDING_POLL`), the pill turns yellow and says when the last good check was ("Last check 14:34"), and the footer says "last checked 3 h ago, at 14:34". Both kept saying "All up" and "checked just now". The status page's headline does the same ("Not checked since 14:34").
