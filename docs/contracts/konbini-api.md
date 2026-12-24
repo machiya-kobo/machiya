@@ -114,7 +114,7 @@ Sections come in a fixed order: `wip` (WIP over the area's limit; 3 per area by 
 - `reason` with `outcome: "wontdo"`: 300.
 - `POST /share` is the exception, since a phone's share sheet can't correct anything: it never refuses for length. The card's title (120) and summary (300) are shortened with "…", and the description holds the whole title, text and address. It accepts a `client_id`.
 - A refused page form (not `/api/`) answers with the "Not Saved" page: the reason is the first `main.msg p`, and the form is on it again as it was filled in.
-- The page forms only (0.34.5): archiving a card that somebody else has archived meanwhile is a 302 to the card, not a 409; with `outcome: "wontdo"` it stays a 409 ("somebody else archived this card since you opened the page"). 0.34.4 was never deployed, so a server goes from 0.34.3 to 0.34.5.
+- The page forms only (0.34.5): archiving a card that somebody else has archived meanwhile is a 302 to the card, not a 409; with `outcome: "wontdo"` it stays a 409 ("somebody else archived this card since you opened the page"). The same 409 answers a won't-do without `o_board` on an archived card (0.34.6; it was a 302 that saved nothing). 0.34.4 and 0.34.5 were never deployed: a server goes from 0.34.3 to 0.34.6.
 
 **`stream` in a PATCH:** the card's workstream, a string (a name, or a `[[link]]` kept as written); `""` removes the field. Written as the `stream:` scalar (the frontmatter schema) and logged as a change. `pm stream <slug> <name|->` sets or clears it.
 
