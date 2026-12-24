@@ -2735,6 +2735,16 @@ class MenusAndPullTest(unittest.TestCase):
         self.assertEqual(m["escape"], [False, False])
         self.assertFalse(m["outside"])
 
+    def test_escape_keeps_the_place_on_the_keyboard(self):
+        """v0.44.4: the menu closed over the focused row, so the focus fell back to the page and the next Tab began at the top."""
+        f = self.menus["focus"]
+        self.assertEqual(f["headerRooms"], [False, "headerRooms button"])
+        self.assertEqual(f["tabRooms"], [False, "tabRooms button"])
+        self.assertEqual(f["cardMenu"], [False, "cardMenu button"])      # a room's own <details data-menu>
+        self.assertEqual(f["elsewhere"], [False, "field"])               # the focus was outside: it stays there
+        self.assertEqual(f["closed"], "settings")
+        self.assertEqual(f["disclosure"], [True, "disclosureLink"])
+
     MOVED = "main footer.foot"   # the page's flow; the header, the fixed toast, the dialog, the popover, the tab bar stay
 
     def mark(self, **kw):

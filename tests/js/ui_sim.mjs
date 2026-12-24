@@ -84,6 +84,8 @@ class El {
   contains(o) { for (let n = o; n; n = n.parentElement) if (n === this) return true; return false; }
   closest(sel) { for (let n = this; n; n = n.parentElement) if (matches(n, sel)) return n; return null; }
   matches(sel) { return matches(this, sel); }
+  querySelector(sel) { for (const el of this.walk()) if (matches(el, sel)) return el; return null; }
+  focus() { this.doc.activeElement = this; }
   addEventListener(t, fn) { (this.listeners[t] ||= []).push(fn); }
   getBoundingClientRect() { return { top: 0, bottom: 0, ...this.rect }; }
   *walk() { for (const k of this.children) { yield k; yield* k.walk(); } }
@@ -299,6 +301,25 @@ const out = {};
   p.named.tabRooms.open = true; p.named.cardMenu.open = true;
   p.key("Escape");
   r.escape = [p.named.tabRooms.open, p.named.cardMenu.open];
+  // where the keyboard is after Escape (v0.44.4): from inside a menu back on its own button, else where it was
+  const at = () => { const a = globalThis.document.activeElement;
+    return a && a.tagName === "SUMMARY" ? Object.keys(p.named).find((k) => p.named[k] === a.parentElement) + " button"
+      : Object.keys(p.named).find((k) => p.named[k] === a) || null; };
+  r.focus = {};
+  for (const [menu, inside] of [["headerRooms", "settingsH"], ["tabRooms", "settings"], ["cardMenu", "cardLink"]]) {
+    p.named[menu].open = true; p.named[inside].focus();
+    p.key("Escape");
+    r.focus[menu] = [p.named[menu].open, at()];
+  }
+  p.named.tabRooms.open = true; p.named.field.focus();          // opened, then on to a field: Escape leaves it there
+  p.key("Escape");
+  r.focus.elsewhere = [p.named.tabRooms.open, at()];
+  p.named.settings.focus(); p.key("Escape");                    // nothing open: nothing moves
+  r.focus.closed = at();
+  p.named.disclosure.open = true; p.named.disclosureLink.focus();   // content, not a menu
+  p.key("Escape");
+  r.focus.disclosure = [p.named.disclosure.open, at()];
+  p.named.disclosure.open = false; globalThis.document.activeElement = null;
   p.named.tabRooms.open = true;
   p.click(p.named.para);
   r.outside = p.named.tabRooms.open;

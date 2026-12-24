@@ -538,7 +538,12 @@ window.addEventListener("pageshow", (ev) => closeMenus(ev.persisted));
 window.addEventListener("popstate", () => closeMenus(true));
 window.addEventListener("pagehide", () => closeMenus(true));
 document.addEventListener("keydown", (ev) => {
-  if (ev.key === "Escape") for (const d of document.querySelectorAll(MENUS)) d.open = false;
+  if (ev.key === "Escape") for (const d of document.querySelectorAll(MENUS)) {
+    const inside = d.contains(document.activeElement);           // before it closes: the browser then drops the focus
+    d.open = false;
+    const button = inside && d.querySelector("summary");
+    if (button) button.focus();                                  // back on the menu's own button (v0.44.4)
+  }
   if (ev.key === "/" && !ev.metaKey && !ev.ctrlKey && !ev.altKey) {
     const t = ev.target;
     if (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) return;

@@ -149,6 +149,10 @@ Re-vendoring v0.44.1, a room changes nothing.
 
 Re-vendoring v0.44.3, a room deletes its own `.back` rule. Kura and Niwa had one with the same look; Konbini had none, and its button color showed.
 
+**Escape keeps your place** (v0.44.4, 2026-12-24), in `ui/machiya.js`: Escape in an open menu (`details.rooms`, `details[data-menu]`) puts the keyboard back on the button that opened it. The focus was lost, and the next Tab began at the top of the page. When the focus is outside the menu, it stays where it is.
+
+Re-vendoring v0.44.4, a room changes nothing.
+
 **The offline copies tell the truth** (v0.44.2, 2026-12-22), in the shared service worker (`ui/machiya-sw.js`) and the offline page:
 - **A slow answer is waited for.** A page with no stored copy that took longer than 2.5 s showed `/offline` although the answer was on its way, as when a phone's VPN wakes up. A stored copy still shows after 2.5 s; without one, `/offline` shows only when the network fails.
 - **A page that is gone is forgotten.** A 404 or a 410 drops the stored copy, as `no-store` already did. A note that was deleted, renamed or unpublished stayed readable offline after its address had answered 404.
