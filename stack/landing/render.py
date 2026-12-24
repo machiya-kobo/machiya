@@ -69,6 +69,23 @@ def ago(at, now):
     return "%d days ago" % (s // 86400)
 
 
+OLD_AFTER = 300     # seconds without a finished round of checks (or three rounds, when they are further apart)
+
+
+def last_check(snap, now, tz=None):
+    """When the last round of checks was ("14:34", with the day when it isn't today's), once it is too old to speak for
+    now; "" while it's fresh. landing.js says the same when the page itself can't get a newer answer."""
+    if now - snap["checked"] <= snap.get("old_after", OLD_AFTER):
+        return ""
+    at, today = (datetime.datetime.fromtimestamp(t, tz or datetime.timezone.utc) for t in (snap["checked"], now))
+    return at.strftime("%H:%M" if at.date() == today.date() else "%b %-d, %H:%M")
+
+
+def main_attrs(snap, now):
+    """<main>'s data-checked (the last round of checks), data-now (this page's) and data-old (seconds until it's too old)."""
+    return 'data-checked="%d" data-now="%d" data-old="%d"' % (int(snap["checked"]), int(now), snap.get("old_after", OLD_AFTER))
+
+
 def when(at, now, tz=None):
     """<time> with the relative age and the exact local time as its tooltip."""
     if not isinstance(at, (int, float)) or isinstance(at, bool):
@@ -187,9 +204,11 @@ def main_html(snap, history, logs, links, targets, now, tz=None):
     apps = snap["apps"]
     ov = snap["overall"]
     present = sum(1 for a in apps.values() if a["state"] != "absent")
-    out = ['<main class="landing" data-checked="%d">' % int(snap["checked"])]
+    old = last_check(snap, now, tz)
+    state, text = ("behind", "Not checked since " + old) if old else (ov["state"], ov["text"])
+    out = ['<main class="landing" %s>' % main_attrs(snap, now)]
     out.append('<section class="overview" data-state="%s"><p class="overall">%s%s</p><p class="checked">Checked %s · '
-               '%s</p></section>' % (e(ov["state"]), dot(ov["state"]), e(ov["text"]), when(snap["checked"], now, tz),
+               '%s</p></section>' % (e(state), dot(state), e(text), when(snap["checked"], now, tz),
                                      e(probes.plural(present, "app"))))
     out.append('<h2 class="sechead" id="rooms">Rooms</h2><div class="tiles">')
     for key, name, group, what in probes.APPS:
@@ -253,12 +272,14 @@ def outside_links(env=None):
     return out
 
 
-def footer(snap, now):
+def footer(snap, now, tz=None):
     apps = snap["apps"]
     present = [a for a in apps.values() if a["state"] != "absent"]
     up = sum(1 for a in present if a["state"] not in probes.BAD)
-    text = "checked %s · %d of %d up" % (ago(snap["checked"], now), up, len(present))
-    return house.footer(ROOM, {"text": text, "state": FOOT.get(snap["overall"]["state"], "ok")}, links=outside_links())
+    old = last_check(snap, now, tz)
+    text = "%s · %d of %d up" % (("last checked %s, at %s" if old else "checked %s%s") % (ago(snap["checked"], now), old), up, len(present))
+    state = FOOT.get(snap["overall"]["state"], "ok")
+    return house.footer(ROOM, {"text": text, "state": "stale" if old and state == "ok" else state}, links=outside_links())
 
 
 def shell_page(ctx, title, current, links, body, scripts=True):
@@ -276,7 +297,7 @@ def shell_page(ctx, title, current, links, body, scripts=True):
 
 def page(ctx, snap, history, logs, links, targets, now, tz=None):
     return shell_page(ctx, house.title(ROOM, "Status"), "status", links,
-                      main_html(snap, history, logs, links, targets, now, tz) + footer(snap, now))
+                      main_html(snap, history, logs, links, targets, now, tz) + footer(snap, now, tz))
 
 
 ACCOUNT_NOTE = {"nogon": "Signed in with Nogon. Signing out ends the session in every room.",
@@ -318,9 +339,12 @@ def message(ctx, links, heading, text, status_title=""):
 READ_WORD = {True: "Starred in %s", False: "Read in %s"}
 
 
-def pill(ov):
-    n, st = ov.get("count") or 0, ov["state"]
-    if st == "up":
+def pill(ov, old=""):
+    """The launcher's one word on how things are. old: the last check's time, once it's too old to say so (last_check)."""
+    n, st, title = ov.get("count") or 0, ov["state"], ov.get("text", "")
+    if old:
+        st, word, title = "behind", "Last check " + old, "Not checked since " + old
+    elif st == "up":
         word = "All up"
     elif not n:
         word = "Status"
@@ -329,7 +353,7 @@ def pill(ov):
     else:
         word = "%d behind" % n
     return '<a class="pill" href="/status" data-state="%s" title="%s">%s%s</a>' % (
-        e(st), e(ov.get("text", "")), dot(st), e(word))
+        e(st), e(title), dot(st), e(word))
 
 
 def search_pill(action):
@@ -398,8 +422,8 @@ def home_html(snap, links, targets, search, now, tz=None, shown=None):
         return (links.get(key) or (targets.get(key) if str(targets.get(key, "")).startswith("http") else "") or "").rstrip("/")
 
     date = datetime.datetime.fromtimestamp(now, tz or datetime.timezone.utc)
-    out = ['<main class="landing home" data-checked="%d">' % int(snap["checked"])]
-    out.append('<section class="hero"><h1>%s</h1>%s</section>' % (e(date.strftime("%A %-d %B")), pill(snap["overall"])))
+    out = ['<main class="landing home" %s>' % main_attrs(snap, now)]
+    out.append('<section class="hero"><h1>%s</h1>%s</section>' % (e(date.strftime("%A %-d %B")), pill(snap["overall"], last_check(snap, now, tz))))
     out.append(search_pill(search))
     hd = (apps.get("nogon") or {}).get("data") or {}
     counts = {
@@ -472,4 +496,4 @@ def plural_or(n, word, fallback):
 
 def home(ctx, snap, links, targets, search, now, tz=None):
     return shell_page(ctx, "Machiya", "home", links,
-                      home_html(snap, links, targets, search, now, tz, house.shown_of(ctx)) + footer(snap, now))
+                      home_html(snap, links, targets, search, now, tz, house.shown_of(ctx)) + footer(snap, now, tz))

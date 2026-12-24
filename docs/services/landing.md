@@ -10,7 +10,7 @@ Code: [stack/landing/](../../stack/landing/) (settings in its README). It shares
 
 | Part | From |
 |---|---|
-| the day and a **status pill** ("All up", "1 needs a look", "2 behind"), linking `/status` | the status poll |
+| the day and a **status pill** ("All up", "1 needs a look", "2 behind"; "Last check 14:34" when that is no longer known), linking `/status` | the status poll |
 | **Search everything** | a plain form to Shiori's search page (`LANDING_SEARCH_URL`, `<url>?q=…`). It's another origin, so there are no live results; the page's CSP allows that one form target. Unset: no field |
 | the **rooms**, one count each, in Settings › Rooms' order (one switched off there isn't shown) | Shiori: what it is (search); Konbini's cards in WIP; Niwa's published notes; Kura's notes across every vault; then the extra rooms (`MACHIYA_EXTRA_ROOMS`): one with a status endpoint (`LANDING_EXTRA_STATUS`) says what's waiting on you, or who's online, else what it is; then Nogon's pages and SearXNG's searches today |
 | **Working On** | Konbini `GET /api/cards`: WIP cards in its order (rank, priority), then the most recently updated, with each next step. Top 5; "Now ›" links Konbini's `/now` |
@@ -45,6 +45,8 @@ Where each app's state comes from:
 
 - **Shiori:** none of its extras makes Shiori down. Its version shows only on its card. A rebuild of the same version is still a deploy ("0.1.0 (build a → b)"), and what changed comes from `/_shiori/CHANGELOG.md`.
 - **Nogon's "N repos"** is the total of `metadata.source:code metadata.code_kind:repo`, code-import's repo cards. Hidden when 0. Needs `LANDING_NOGON_TOKEN_FILE` once Nogon has users.
+
+**How old the page's own answer is (0.11.1).** The page never says "All up" or "checked just now" without a recent check behind it. When it can't reach the server, or the last round of checks is older than five minutes (three rounds, if `LANDING_POLL` makes them longer), the pill, the status page's headline and the footer turn yellow and give the time of the last good check. The server says so in the HTML, and `landing.js` says so in a page that stays open.
 
 **Freshness.** A green dot is fine. A yellow dot is *behind* and stays calm. Only *error* and *down* get red text and a red edge.
 

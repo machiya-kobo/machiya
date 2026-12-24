@@ -57,7 +57,7 @@ Hister is now Nogon: since 0.8.0 the old names (`LANDING_HISTER_TOKEN_FILE`, `LA
 
 ## Endpoints
 
-- `GET /`: the launcher (no-store; it refreshes itself every minute while visible, never under a half-typed search).
+- `GET /`: the launcher (no-store; it refreshes itself every minute while visible, and under a half-typed search only its status; without a recent check it says when the last one was).
 - `GET /status`: the status page (the same refresh).
 - `GET /api/today`: Today as JSON (owner-only).
 - `GET /api/status`: the status page as JSON (`overall`, `apps`, `sync`, `deploys`); owner-only, since it names every app's version.
